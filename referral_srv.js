@@ -117,6 +117,16 @@ function rfBuildSlide_(tplXml, tplRels, item, photo, SH) {
   xml = setParagraphsInShape_(xml, SH.category, item.categoryLines || ['']);
   if (item.categoryPt) xml = setFontSizeInShape_(xml, SH.category, item.categoryPt);
   if (item.categoryTight) xml = setLineSpacingInShape_(xml, SH.category, 85);
+  // 1行に収めたカテゴリーは、PowerPoint が折り返さないようにする（見積もりより少し広く描かれても改行しない）
+  if (item.categoryNoWrap) {
+    var cr = findShapeRange_(xml, SH.category);
+    if (cr) {
+      var cseg = xml.substring(cr.start, cr.end).replace(/<a:bodyPr\b([^>]*?)(\/?)>/, function (all, attrs, close) {
+        return '<a:bodyPr' + (/\swrap="/.test(attrs) ? attrs.replace(/\swrap="\w+"/, ' wrap="none"') : attrs + ' wrap="none"') + close + '>';
+      });
+      xml = xml.substring(0, cr.start) + cseg + xml.substring(cr.end);
+    }
+  }
 
   if (item.nextName && SH.nextName) {
     xml = setParagraphsInShape_(xml, SH.nextName, [item.nextName]);
@@ -294,7 +304,7 @@ function rfLayoutBoxes_(parts, title) {
 // リファーラル発表の前の表紙（最初のページのすぐ前の2枚まで）に、名簿の先頭（No.のいちばん小さい方）のお名前が書いてあれば、
 // 最初に発表する方（欠席の方を飛ばした先頭。first）のお名前にする（表紙の「最初の発表者」が、欠席の方のままになっていた）。
 // 差し込み口 {{最初の発表者}} があれば、そこにも入れる。戻り値 … 知らせる文（変えなければ ''）
-function referralCoverFirst_(parts, firstPath, first) {
+function referralCoverFirst_(parts, firstPath, first, cache) {
   if (!first) return '';
   var roster = [];
   try { roster = (getMemberMaster({ membersOnly: true }).members || []).slice(); } catch (e) { return ''; }
@@ -309,9 +319,38 @@ function referralCoverFirst_(parts, firstPath, first) {
   for (var i = Math.max(0, at - 2); i < at; i++) {
     var xml = xmlOf_(parts, order[i]) || '', before = xml;
     if (xml.indexOf('{{最初の発表者}}') >= 0) xml = replaceTokensInXml_(xml, { '最初の発表者': first });
-    if (re && re.test(slideText_(xml))) xml = replacePatternsInXml_(xml, [{ re: re, value: function () { return first; } }]).xml;
+    var named = false;
+    if (re && re.test(slideText_(xml))) { xml = replacePatternsInXml_(xml, [{ re: re, value: function () { return first; } }]).xml; named = true; }
     if (xml !== before) { putXml_(parts, order[i], xml); done++; }
+    // お名前を替えた表紙の写真（いちばん大きな写真。背景いっぱいの画像は除く）も、その方の写真にする
+    if (named) referralCoverPhoto_(parts, order[i], first, cache);
   }
   return done && head && normName_(head) !== normName_(first)
     ? 'リファーラル発表の表紙の最初の発表者を、' + first + 'さんにしました（名簿の先頭の' + head + 'さんは欠席のため）。' : '';
+}
+
+// 表紙の写真を、その方の写真にする（写真が見つからなければそのまま）
+function referralCoverPhoto_(parts, path, name, cache) {
+  var xml = xmlOf_(parts, path) || '', prs = xmlOf_(parts, 'ppt/presentation.xml') || '';
+  var szm = prs.match(/<p:sldSz\s+cx="(\d+)"/), W = szm ? parseInt(szm[1], 10) : 12192000, best = null;
+  findTagRanges_(xml, 'p:pic').forEach(function (r) {
+    var seg = xml.substring(r.start, r.end);
+    if (/<a:(audio|video)File\b/.test(seg)) return;
+    var id = (seg.match(/<p:cNvPr\b[^>]*\sid="(\d+)"/) || [])[1], g = id ? readShapeGeomEmu_(xml, id) : null;
+    if (!g || g.cx > W * 0.5 || g.cy < 1000000) return;              // 背景いっぱいの画像・小さな飾り
+    if (!best || g.cx * g.cy > best.g.cx * best.g.cy) best = { id: id, g: g };
+  });
+  if (!best) return false;
+  var photo = null;
+  try { photo = mpAddPhoto_(parts, cache || { by: {}, seq: 0 }, name); } catch (e) { photo = null; }
+  if (!photo) return false;
+  var rp = relsPathOf_(path), rels = xmlOf_(parts, rp) || '';
+  var set = setPicImage_(xml, rels, best.id, '../media/' + photo.path.replace('ppt/media/', ''));
+  xml = set.xml;
+  if (photo.width && photo.height) xml = setSrcRectInPic_(xml, best.id, coverCrop_(photo.width, photo.height, best.g.cx, best.g.cy));
+  putXml_(parts, path, xml);
+  putXml_(parts, rp, set.rels);
+  var ct = xmlOf_(parts, '[Content_Types].xml');
+  putXml_(parts, '[Content_Types].xml', ensureDefaultType_(ct, photo.path.replace(/^.*\./, '')));
+  return true;
 }
