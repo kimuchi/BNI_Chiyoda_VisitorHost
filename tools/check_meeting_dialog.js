@@ -398,6 +398,14 @@ const shown = (el) => !!el && el.style.display !== 'none' && el.style.display !=
   ck(!els.mpOn && !els.core, '後半に前半の欄が出ている');
 
   step('後半を作る', () => { els.au_0.value = 'f1'; els.av_1.value = '50'; run('gen()'); });
+  // リファーラル発表の長いカテゴリーは、改行せず1行に収める大きさに（PowerPoint にも折り返させない）
+  {
+    const one = JSON.parse(run('JSON.stringify(withLayoutBoxes(rfBoxes, function(){ return layoutCategoryOneLine("行政書士(建設業許可・外国人ビザ・帰化申請・相続手続き)"); }))'));
+    const short = JSON.parse(run('JSON.stringify(withLayoutBoxes(rfBoxes, function(){ return layoutCategoryOneLine("税理士"); }))'));
+    ck(one.lines.length === 1 && one.oneLine && one.fontPt < 32 && short.lines.length === 1 && short.fontPt === 32,
+       '後半：長いカテゴリーを1行に: ' + J([one, short]));
+    ck((lastOpts().referral || []).every((x) => x.categoryLines.length === 1 && x.categoryNoWrap === true), '後半：リファーラル発表のカテゴリーが1行・折り返さない指定になっていない');
+  }
   const o = lastOpts();
   ck(lastCall()[0] === 'meetingSecond', '後半の作成で種類が ' + lastCall()[0]);
   ck((o.referral || []).length === MEMBERS.length && o.referral.every((x) => x.auto === false && x.seconds === 9),

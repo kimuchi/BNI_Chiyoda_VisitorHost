@@ -189,6 +189,15 @@ function layoutCategoryChapter(rawTitle, chapter){
   return { lines:lines, fontPt:pt, tight:lines.length>1 };
 }
 
+// カテゴリーを1行に（リファーラル発表）。長いときは、1行に入る大きさまで小さくする（改行しない）。
+// 下限（hardMinPtOf）でも入らないときだけ、その大きさで折り返す
+function layoutCategoryOneLine(rawTitle){
+  var text='【'+normParens(oneLine(rawTitle))+'】', pt=CATEGORY_PT, min=hardMinPtOf(CATEGORY_PT);
+  while(pt>min && wrapKinsoku(text,pt,true,CATEGORY_W_PT).length>1) pt-=1;
+  var lines=wrapKinsoku(text,pt,true,CATEGORY_W_PT);
+  return { lines:lines.length>1?lines:[text], fontPt:pt, tight:lines.length>1, oneLine:lines.length<=1 };
+}
+
 // ===== 枠の位置を一時的に切り替える =====
 // 1つの画面でメンバープレゼン（既定の枠）とリファーラル発表（別の枠）の両方を
 // 組むことがあるので、切り替えたら必ず元に戻す。

@@ -155,6 +155,21 @@ ck(R2.absentees && R2.absentees.names.length === 0 && /^欠席：なし/.test(R2
   ck(/最初の発表者：試験 花子さん/.test(F.slideText_(F.xmlOf_(parts, order[1]))) && /試験 花子/.test(F.slideText_(F.xmlOf_(parts, order[0])))
      && /試験 花子さんにしました（名簿の先頭の見本 一郎さんは欠席のため）/.test(msg), '2) 後半の表紙の最初の発表者: ' + msg + ' / ' + F.slideText_(F.xmlOf_(parts, order[1])).slice(0, 80));
   ck(F.referralCoverFirst_(parts, order[2], '見本 一郎') === '', '2) 先頭の方が出席なのに変えた');
+  // 表紙の写真も、その方の写真にする
+  {
+    const pic = '<p:pic><p:nvPicPr><p:cNvPr id="77" name="写真"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+      + '<p:spPr><a:xfrm><a:off x="100" y="100"/><a:ext cx="3000000" cy="4000000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+    F.putXml_(parts, order[1], F.xmlOf_(parts, order[1]).replace(/<a:t>[^<]*<\/a:t>/, '<a:t>最初の発表者：見本 一郎さん</a:t>').replace('</p:spTree>', pic + '</p:spTree>'));
+    const rp = F.relsPathOf_(order[1]);
+    F.putXml_(parts, rp, F.xmlOf_(parts, rp).replace('</Relationships>', '<Relationship Id="rIdP" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/old.png"/></Relationships>'));
+    const keep = F.mpAddPhoto_;
+    F.mpAddPhoto_ = (p, c, n) => { p['ppt/media/mpphoto9.png'] = new env.FakeBlob(Buffer.from('x'), 'image/png', 'x.png'); return { path: 'ppt/media/mpphoto9.png', width: 300, height: 400, who: n }; };
+    F.referralCoverFirst_(parts, order[2], '試験 花子', { by: {}, seq: 0 });
+    F.mpAddPhoto_ = keep;
+    const x = F.xmlOf_(parts, order[1]), rels = F.xmlOf_(parts, F.relsPathOf_(order[1]));
+    const rid = (x.match(/<p:cNvPr id="77"[\s\S]*?<a:blip r:embed="([^"]+)"/) || [])[1];
+    ck(rid && new RegExp('Id="' + rid + '"[^>]*Target="../media/mpphoto9.png"').test(rels) && /<a:srcRect\b/.test(x), '2) 表紙の写真が替わらない: ' + rid);
+  }
 }
 
 // ===== 3) 前半の画面：欠席の方のメンバーのページを作らない =====

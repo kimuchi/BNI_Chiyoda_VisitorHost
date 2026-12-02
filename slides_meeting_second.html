@@ -515,11 +515,11 @@
      list=list.concat(pickedSupporters().map(function(p){
        return { name:p.name, company:p.company, title:p.category, chapter:p.chapter||'', supporter:true }; }));
      return list.map(function(m,i){
-       var co=layoutCompany(m.company||''), ca=m.supporter ? layoutCategoryChapter(m.title, m.chapter) : layoutCategory(m.title||'');
+       var co=layoutCompany(m.company||''), ca=m.supporter ? layoutCategoryChapter(m.title, m.chapter) : layoutCategoryOneLine(m.title||'');   // 長いカテゴリーも改行せず1行に
        // auto:false … カウントダウンはクリックで始まり、次のページへもクリックで進む
        return { name:m.name, photoName:m.name, seconds:sec, auto:false,
          companyLines:co.lines, companyPt:co.fontPt, companyGeom:co.geom, categoryTop:co.categoryTop,
-         categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight,
+         categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight, categoryNoWrap:!!ca.oneLine,
          nextName:(list[i+1]?list[i+1].name:'') };
      });
    });
