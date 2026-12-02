@@ -46,6 +46,7 @@ run "本日の招待者を参加者シートから（ビジター・ゲストの
 run "事前MTGの熱烈歓迎のページ（新入会の方ごと・まとめのあと・写真・土台の違うひな形はマスターごと写す・pptxとして壊れていない）" node tools/check_welcome.js
 run "パスポートプログラム卒業コメントのページ（書記兼会計の入力で選んだ方ごと・お名前とカテゴリー）" node tools/check_passport.js
 run "パワーチームが求める専門分野（チームごとに1枚・チャプターが求める専門分野のあと・欄の順番・覚えて次の初めの値に・未登録の知らせ）" node tools/check_powerteam.js
+run "更新状況一覧（更新期限日の月で分ける：ルーティンチェックシートの更新対象者と同じ）" node tools/check_renewal_lists.js
 run "スーパーサポーター（登録・名簿のメンバーと同じお名前を止める・写真の照合と知らせ）" node tools/check_supporters.js
 run "チャプターサクセスミーティング（記録・前月のアクションアイテム・先に書き換えた欄を守る・推定・Excelの読み取り・画面共有用のシート・画面）" node tools/check_success_meeting.js
 run "ルーティンチェックシートの名前の照合（同じ名字・似た氏名・名簿に無い新メンバー・かなのお名前・カテゴリーの書き方）" node tools/check_routine_names.js

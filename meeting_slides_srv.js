@@ -118,7 +118,9 @@ function computeRenewalLists(meetingDateVal) {
         }
         renewMembers.push({ name: m.name, company: m.company, years: years, date: fmtDate_(renew) });
       }
-      // 更新状況: 更新期限日までの残り日数で区分
+      // 更新状況: 更新期限日の月で区分（ルーティンチェックシートの「更新対象者 30日前（翌月更新）・60日前（翌々月更新）・
+      // 90日前（翌々々月更新）」と同じ分け方。前は残り日数（30日・60日・90日以内）で分けていて、シートとずれていた）
+      //   30日前 … 今月（開催日より後）・翌月が期限／60日前 … 翌々月／90日前 … その次の月／期限超過 … 開催日より前
       if (!exp) { if (m.name) noDate.push(m.name); continue; }
       var left = daysBetween_(base, exp), expStr = fmtDate_(exp);
       // チェック済みの人は案内から外す
@@ -126,10 +128,11 @@ function computeRenewalLists(meetingDateVal) {
       if (mk && mk.status === 'leaving') { leaving.push({ name: m.name, date: expStr }); continue; }
       if (mk && mk.status === 'done' && mk.exp === expStr) { done.push({ name: m.name, date: expStr }); continue; }
       var rec = { name: m.name, date: expStr, left: left };
+      var months = (exp.getFullYear() * 12 + exp.getMonth()) - (base.getFullYear() * 12 + base.getMonth());
       if (left < 0) overdue.push(rec);
-      else if (left <= 30) d30.push(rec);
-      else if (left <= 60) d60.push(rec);
-      else if (left <= 90) d90.push(rec);
+      else if (months <= 1) d30.push(rec);
+      else if (months === 2) d60.push(rec);
+      else if (months === 3) d90.push(rec);
     }
 
     var byLeft = function (a, b) { return a.left - b.left; };
