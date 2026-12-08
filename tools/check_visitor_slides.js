@@ -249,6 +249,18 @@ step('ビジタープレゼンの組み方', () => {
      '4b) 長い【カテゴリー】が1行にならない: ' + J({ category: sz(x, 29), noWrap: /wrap="none"/.test(catSp(x)) }));
   x = make('見本商事', '【税理士】');
   ck(sz(x, 29).every((v) => v === 32), '4b) 短い【カテゴリー】の大きさ: ' + J(sz(x, 29)));
+  // 左に写真があるときは、【カテゴリー】の枠をまん中のまま左右に広げてから1行に入れる（写真には重ならない）
+  const pic = `<p:pic><p:nvPicPr><p:cNvPr id="50" name="写真"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill/><p:spPr><a:xfrm><a:off x="0" y="${100 * E}"/><a:ext cx="${60 * E}" cy="${200 * E}"/></a:xfrm></p:spPr></p:pic>`;
+  const withPic = tpl.replace('<p:sp>', pic + '<p:sp>');
+  const longCat = '【見本カテゴリーとても長い名前の専門分野サービス】';
+  const narrow = make('見本商事', longCat);
+  x = srv.buildPresenXml_(withPic, { name: '見本 来人', company: '見本商事', category: longCat }, 0);
+  const g0 = geo(tpl, 29), g1 = geo(x, 29);
+  ck(g1.cx > g0.cx && Math.abs((g1.x + g1.cx / 2) - (g0.x + g0.cx / 2)) <= 1 && g1.x >= 60 * E
+     && sz(x, 29)[0] > sz(narrow, 29)[0] && /wrap="none"/.test(catSp(x)),
+     '4b) 【カテゴリー】の枠を左右に広げていない: ' + J({ before: g0, after: g1, pt: [sz(narrow, 29), sz(x, 29)] }));
+  x = srv.buildPresenXml_(withPic, { name: '見本 来人', company: '見本商事', category: '【税理士】' }, 0);
+  ck(geo(x, 29).cx === g0.cx, '4b) 短い【カテゴリー】の枠まで広げた');
 });
 
 // ---- 5) メールのひな形も、お名前の「$」をそのまま差し込む ----

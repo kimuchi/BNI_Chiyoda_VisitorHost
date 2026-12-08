@@ -30,6 +30,10 @@
      <label><input type="checkbox" id="pat" checked>
        <code>{{ }}</code> が無いページの「第○回」「○年○月○日」も自動で直す</label>
    </div>
+   <div class="row">
+     <label><input type="checkbox" id="vsOn" checked>
+       ビジター・代理スライドも入れる（紹介ページは「ビジターご紹介」のあと、ビジタープレゼンは「ビジターによるプレゼンテーション」のあと。開催日の参加者シートから）</label>
+   </div>
  </div>
 
  <div class="sec" id="nmSec">
@@ -781,6 +785,7 @@
      // 表示にするアンバサダー・ディレクター（読み込めていなければ null＝テンプレートのまま）
      weeklyGuests: guests ? pickedGuests().map(function(g){ return g.name; }) : null,
      powerTeams: ptCollect(),
+     visitorPages: document.getElementById('vsOn').checked,
      weeklyAuto: document.getElementById('mpAuto').checked,
      speakerRotation: rotationForSlides(),
      roleIntro: document.getElementById('roleOn').checked,

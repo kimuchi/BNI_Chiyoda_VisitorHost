@@ -1708,11 +1708,14 @@ function editMeetingSlides_(parts, map, rules, o) {
     throw new Error('メンバーの写真を1枚も開けませんでした（' + gone.length + '名）。写真のフォルダ（02_メンバー写真）を見る権限があるかを確かめ、'
       + '「⚙️ 設定」＞「メンバー写真」で「索引を作り直す」を押してから、もう一度お試しください。');
   }
+  // 前半：ビジター・代理スライド（紹介ページ・ビジタープレゼン）を入れる。ほかのページを探す処理に紛れないよう最後に入れる。
+  // 前半のひな形の中の「ビジターの紹介」のページを使ったときは入れない（同じ方が2回出ないように）
+  var visitorDecks = (o.visitorDecks && !(visitors && visitors.paths)) ? insertVisitorDecks_(parts, o.visitorDecks) : null;
   return { touched: touched, byPattern: byPattern, core: core, policy: policy, photoGone: gone,
            photos: photos, audio: audio, referral: referral, weekly: weekly, guests: guests,
            reco: reco, musicStop: musicStop, renewal: renewal, rotation: rotation, roles: roles,
            members: members, vp: vp, leaders: leaders, mainPage: mainPage, visitors: visitors, stats: stats,
-           passport: passport, powerTeams: powerTeams };
+           passport: passport, powerTeams: powerTeams, visitorDecks: visitorDecks };
 }
 
 // 「チャプターが求める専門分野」の表：最初の5つ（{{求める専門分野1}}〜5）は赤字、6つ目からは黒字にする。
@@ -1865,6 +1868,11 @@ function generateMeetingSlides(kind, values, meetingDateVal, opts) {
         }
       }
     }
+    // 前半：ビジター・代理スライド（開催日の参加者シートから。ひな形は「ビジター・代理スライド作成」と同じ。slides_visitor_srv.js）
+    if (kind === 'meetingFirst' && o.visitorPages !== false && d) {
+      try { o.visitorDecks = visitorDecksForDate_(d); }
+      catch (e) { o.visitorDecks = { message: '⚠ ビジター・代理スライドを入れられませんでした（' + (e && e.message ? e.message : e) + '）。' }; }
+    }
     // 後半の最後：パスポートプログラム卒業コメント（画面で選んだ方。画面から来なければ、事前MTGの書記兼会計の入力。passport_srv.js）
     if (kind === 'meetingSecond' && o.passport !== false) {
       try {
@@ -1923,6 +1931,7 @@ function generateMeetingSlides(kind, values, meetingDateVal, opts) {
     if (info.stats && info.stats.message) msg += '\n' + info.stats.message;
     if (info.mainPage && info.mainPage.message) msg += '\n' + info.mainPage.message;
     if (info.visitors && info.visitors.message) msg += '\n' + info.visitors.message;
+    if (info.visitorDecks && info.visitorDecks.message) msg += '\n' + info.visitorDecks.message;
     if (info.passport && info.passport.message) msg += '\n' + info.passport.message;
     if (info.powerTeams && info.powerTeams.message) msg += '\n' + info.powerTeams.message;
     return { ok: true, message: msg, url: r.saved.url, downloadUrl: r.saved.downloadUrl,
