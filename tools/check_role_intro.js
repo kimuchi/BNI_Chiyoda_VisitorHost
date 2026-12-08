@@ -221,6 +221,19 @@ const data = F.riDataFrom_(24, '2026年10月〜2027年3月', holders, 24,
   [team('membership', ['見本　七子', '見本　長い名前の方']), team('role:vhc', vhMembers)], true, MEMBERS);
 ck(data.holdersOk && data.teamsOk && data.roles.president.romaji === 'ICHIRO MIHON' && data.roles.president.category === '税理士（相続）'
    && data.roles.mentor === null, 'その期の方: ' + J(data.roles.president));
+// 名簿に居ない方（退会した方など）：チームからは外して知らせる。担当者は外さずに知らせる
+{
+  const g = F.riDataFrom_(24, '', Object.assign({}, holders, { bcp: '退会　太郎' }), 24,
+    [team('role:vhc', ['見本　二郎', '退会　花子', ' ']), team('membership', ['見本　七子'])], true, MEMBERS);
+  const notes = F.riGoneNote_(g);
+  ck(J(g.teams['role:vhc'].map((p) => p.name)) === J(['見本　二郎']) && J(g.gone) === J([{ team: 'role:vhc', name: '退会　花子' }])
+     && g.roles.bcp && g.roles.bcp.name === '退会　太郎' && g.goneHolders.length === 1
+     && notes.length === 2 && /退会　花子（role:vhc）/.test(notes[0]) && /退会　太郎/.test(notes[1]),
+     '名簿に居ない方: ' + J({ vhc: g.teams['role:vhc'], gone: g.gone, goneHolders: g.goneHolders, notes }));
+  // 名簿が空（読めない）ときは外さない
+  const e = F.riDataFrom_(24, '', holders, 24, [team('role:vhc', ['退会　花子'])], true, []);
+  ck(e.teams['role:vhc'].length === 1 && !e.gone.length, '名簿が空なのにチームから外した');
+}
 const parts = makeParts(SLIDES);
 const before = {};
 ORDER.forEach((k) => { before[k] = F.xmlOf_(parts, sPath(k)); });

@@ -704,7 +704,8 @@
         +(miss.length ? '<br><span style="color:#c60;">未登録の役職：'+miss.join('・')+'（その役職の1人のページがあれば非表示にします）</span>' : '')
        : '<br><span style="color:#c60;">担当者が未登録です（担当者のページはテンプレートのまま）。</span>')
      +(r.teamsOk ? '<br>チーム … '+r.teams.map(function(t){ return esc(t.name)+' '+t.count+'名'; }).join('、')
-       : '<br><span style="color:#888;">チームのメンバーは未登録です（チームのページはテンプレートのまま）。</span>');
+       : '<br><span style="color:#888;">チームのメンバーは未登録です（チームのページはテンプレートのまま）。</span>')
+     +(r.notes||[]).map(function(n){ return '<br><span style="color:#c00;font-weight:bold;">⚠ '+esc(n)+'</span>'; }).join('');
  }
  // --- メインプレゼン①②を自動で入れる（ルーティンチェックシート、書いていなければスピーカーローテーション）---
  // mpAuto … 入れたもとの記載 { routine: R } か { week: ローテーションの回 }。アンバサダー・ディレクターの一覧があとから届いたら、
