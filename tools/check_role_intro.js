@@ -405,6 +405,29 @@ ck(S5.includes('見本　七子') && S5.includes(vhMembers.join('、')) && F.sli
   ck(F.riDropAnims_(both, ['5']) === both, '写真に付いていないのに変えた');
 }
 
+// カテゴリーの差し込み口だけの段落：1行に入ればそのまま、入らなければ70%まで小さくして1行、それでも入らなければ自然な切れ目の2行
+{
+  const E = 12700, sp = (w, tok) => `<p:sp><p:nvSpPr><p:cNvPr id="5" name="枠"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * E}" cy="${80 * E}"/></a:xfrm></p:spPr>`
+    + `<p:txBody><a:bodyPr wrap="square" lIns="0" rIns="0"/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP" sz="2400"/><a:t>見本 会社</a:t></a:r></a:p><a:p><a:r><a:rPr lang="ja-JP" sz="2400"/><a:t>${tok}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const sld = (w, tok) => '<p:sld><p:cSld><p:spTree>' + sp(w, tok) + '</p:spTree></p:cSld></p:sld>';
+  const map = { 'プレジデントカテゴリー（）': '（行政書士「建設業許可・外国人ビザ」）', 'プレジデントカテゴリー': '税理士' };
+  const lastP = (x) => { const ps = x.match(/<a:p>[\s\S]*?<\/a:p>/g); return ps[ps.length - 1]; };
+  const lines = (x) => F.slideText_(lastP(x).replace(/<a:br\b(?:[^>]*\/>|[\s\S]*?<\/a:br>)/g, '<a:t>\n</a:t>')).split('\n');
+  const szs = (x) => [...lastP(x).matchAll(/\ssz="(\d+)"/g)].map((m) => +m[1] / 100);
+  // 広い枠：24ptのまま1行
+  let x = F.riCategoryTokens_(sld(600, '{{プレジデントカテゴリー（）}}'), map);
+  ck(lines(x).length === 1 && szs(x).every((v) => v === 24), 'カテゴリー：入るのに変えた: ' + JSON.stringify([lines(x), szs(x)]));
+  // 少し狭い枠：小さくして1行
+  x = F.riCategoryTokens_(sld(400, '{{プレジデントカテゴリー（）}}'), map);
+  ck(lines(x).length === 1 && szs(x).every((v) => v < 24 && v >= 24 * 0.7), 'カテゴリー：小さくして1行にならない: ' + JSON.stringify([lines(x), szs(x)]));
+  // とても狭い枠：自然な切れ目の2行（「・」のあとや「「」の前で分け、語の途中で折らない）
+  x = F.riCategoryTokens_(sld(250, '{{プレジデントカテゴリー（）}}'), map);
+  const ls = lines(x);
+  ck(ls.length === 2 && ls.join('') === map['プレジデントカテゴリー（）'] && /(・|」|）)$|^「/.test(ls[0] + '|' + ls[1]) && !/業許$|^可/.test(ls[0] + ls[1]),
+     'カテゴリー：2行の切れ目が不自然: ' + JSON.stringify(ls));
+  ck(F.slideText_(x.match(/<a:p>[\s\S]*?<\/a:p>/)[0]) === '見本 会社', 'カテゴリー：ほかの段落を変えた');
+}
+
 console.log(`役職のメンバー紹介: 検査 ${checks} 件`);
 if (fails.length) {
   console.log(`NG: ${fails.length} 件`);
