@@ -131,6 +131,21 @@ function setFontSizeInShape_(xml, shapeId, sizePt) {
 // 全角は1文字ぶん、半角は0.5文字ぶんとして幅を数える。
 // 元の大きさで収まるならそのまま。minPt より小さくはしない（読めなくなるため、
 // そこまで長い場合は折り返して2行になる）。
+// 枠の文字を折り返さない（1行に収めた文字を、PowerPoint の幅の見積もりの違いで改行させない）
+function setNoWrapInShape_(xml, shapeId) {
+  var r = findShapeRange_(xml, shapeId);
+  if (!r) return xml;
+  var seg = xml.substring(r.start, r.end).replace(/<a:bodyPr\b([^>]*?)(\/?)>/, function (all, attrs, close) {
+    return '<a:bodyPr' + (/\swrap="/.test(attrs) ? attrs.replace(/\swrap="\w+"/, ' wrap="none"') : attrs + ' wrap="none"') + close + '>';
+  });
+  return xml.substring(0, r.start) + seg + xml.substring(r.end);
+}
+// 1行に入る大きさ（pt。枠の幅の95%で見積もる）。入らない・測れないときは 0
+function oneLinePt_(xml, shapeId, text) {
+  var box = readShapeTextBox_(xml, shapeId), w = textWidthUnits_(text);
+  return box && box.widthPt > 0 && w > 0 ? Math.floor(box.widthPt * 0.95 / w) : 0;
+}
+
 function fitFontToShape_(xml, shapeId, text, minPt) {
   var box = readShapeTextBox_(xml, shapeId);
   if (!box || !box.basePt || box.widthPt <= 0) return xml;

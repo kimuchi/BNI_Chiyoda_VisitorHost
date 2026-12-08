@@ -145,8 +145,13 @@ function buildPresenXml_(xml, v, sec) {
   xml = setTextInShape_(xml, 27, co);
   xml = setCategoryInShape_(xml, 29, v.category);
   xml = fitFontToShape_(xml, 25, nm, FIT_MIN_.presenName);
+  // 【カテゴリー】はできるだけ1行に：1行に入る大きさ（32ptまで・下限 FIT_MIN_.presenCategory）で入れ、折り返させない。
+  // 下限でも1行に入らないとても長いものだけ、これまでどおり32ptの2行（入らなければ小さく）
+  var catOne = oneLinePt_(xml, 29, cat), oneLine = catOne >= FIT_MIN_.presenCategory;
+  var catPt = oneLine ? Math.min(PRESEN_PT_.category, catOne) : PRESEN_PT_.category;
   xml = fitStackFixed_(xml, { id: 27, text: co, pt: PRESEN_PT_.company, minPt: FIT_MIN_.presenCompany, split: true },
-                            { id: 29, text: cat, pt: PRESEN_PT_.category, minPt: FIT_MIN_.presenCategory });
+                            { id: 29, text: cat, pt: catPt, minPt: Math.min(catPt, FIT_MIN_.presenCategory) });
+  if (oneLine) xml = setNoWrapInShape_(xml, 29);
   var now = sec ? mpCountdownSeconds_(xml) : 0;
   if (now && sec !== now) xml = mpSetCountdown_(xml, sec);
   return mpNoAutoAdvance_(xml);
@@ -167,6 +172,7 @@ function buildGroupXml_(xml, trio) {
     // 長い専門分野・会社名は枠からあふれるので、文字数に応じて小さくする
     if (v) {
       xml = fitFontToShape_(xml, b.category, cat, FIT_MIN_.groupValue);
+      if (oneLinePt_(xml, b.category, cat) >= FIT_MIN_.groupValue) xml = setNoWrapInShape_(xml, b.category);   // 1行に入るなら折り返させない
       xml = fitFontToShape_(xml, b.inviter,  inv, FIT_MIN_.groupValue);
       xml = fitFontToShape_(xml, b.name,     v.name + ' 様', FIT_MIN_.groupName);
     }
