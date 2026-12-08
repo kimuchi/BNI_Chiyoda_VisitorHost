@@ -147,7 +147,13 @@ function buildPresenXml_(xml, v, sec) {
   xml = fitFontToShape_(xml, 25, nm, FIT_MIN_.presenName);
   // 【カテゴリー】はできるだけ1行に：1行に入る大きさ（32ptまで・下限 FIT_MIN_.presenCategory）で入れ、折り返させない。
   // 下限でも1行に入らないとても長いものだけ、これまでどおり32ptの2行（入らなければ小さく）
-  var catOne = oneLinePt_(xml, 29, cat), oneLine = catOne >= FIT_MIN_.presenCategory;
+  var catOne = oneLinePt_(xml, 29, cat);
+  // 32ptで1行に入らないときは、まず枠を左右に広げる（まん中はそのまま。左は写真の右端の少し手前まで）
+  if (catOne < PRESEN_PT_.category && widenPresenCategory_(xml, 29)) {
+    xml = widenPresenCategory_(xml, 29);
+    catOne = oneLinePt_(xml, 29, cat);
+  }
+  var oneLine = catOne >= FIT_MIN_.presenCategory;
   var catPt = oneLine ? Math.min(PRESEN_PT_.category, catOne) : PRESEN_PT_.category;
   xml = fitStackFixed_(xml, { id: 27, text: co, pt: PRESEN_PT_.company, minPt: FIT_MIN_.presenCompany, split: true },
                             { id: 29, text: cat, pt: catPt, minPt: Math.min(catPt, FIT_MIN_.presenCategory) });
@@ -155,6 +161,26 @@ function buildPresenXml_(xml, v, sec) {
   var now = sec ? mpCountdownSeconds_(xml) : 0;
   if (now && sec !== now) xml = mpSetCountdown_(xml, sec);
   return mpNoAutoAdvance_(xml);
+}
+
+// ビジタープレゼンの【カテゴリー】の枠を、まん中の位置を変えずに左右へ広げる。
+// 左は、枠より左にある写真の右端から PRESEN_CAT_GAP_ 離れたところまで（右も同じだけ広げる）。
+// 写真が無い・広がらないときは null
+var PRESEN_CAT_GAP_ = 228600;                         // 18pt
+function widenPresenCategory_(xml, id) {
+  var g = readShapeGeomEmu_(xml, id);
+  if (!g) return null;
+  var c = g.x + g.cx / 2, right = -1, m, re = /<p:pic>[\s\S]*?<\/p:pic>/g;
+  while ((m = re.exec(xml)) !== null) {
+    var off = m[0].match(/<a:off\s+x="(-?\d+)"\s+y="(-?\d+)"\s*\/>/), ext = m[0].match(/<a:ext\s+cx="(\d+)"\s+cy="(\d+)"\s*\/>/);
+    if (!off || !ext) continue;
+    var r = parseInt(off[1], 10) + parseInt(ext[1], 10);
+    if (r <= g.x + 1 && r > right) right = r;
+  }
+  if (right < 0) return null;
+  var half = Math.floor(Math.min(c - right - PRESEN_CAT_GAP_, c));
+  if (half * 2 <= g.cx) return null;
+  return setShapeGeomEmu_(xml, id, { x: Math.round(c - half), cx: half * 2 });
 }
 
 // 紹介／代理紹介スライド1枚分（3人）。空き枠は空文字で上書きしてダミー文字を消す。
@@ -215,64 +241,39 @@ var INTRO_SECTIONS_ = [
   { key: 'dairi',    title: '代理出席の方々',       label: '代理' }
 ];
 
-// ビジター紹介・ゲスト紹介・代理紹介を1つのpptxにまとめて作る。
-// 3つとも同じレイアウトなので、テンプレートは「ビジター紹介」1つだけを使い、
-// 見出し（シェイプID15）を節ごとに差し替える。
-// 節ごとに別のテンプレートを使いたい場合は、単体の作成ボタンをお使いください。
-function generateAllIntroSlides(sheetName) {
-  try {
-    if (!sheetName) return { ok: false, message: 'シートが選択されていません。' };
-    var baseBlob = getTemplateBlob_('intro');
-    if (!baseBlob) return generateAvailableIntroSlides_(sheetName);
-
-    var parsed = parseParticipantSheet_(sheetName);
-    if (!parsed) return { ok: false, message: 'シート「' + sheetName + '」が見つかりません。' };
-
-    var slides = [], counts = [];
-    for (var i = 0; i < INTRO_SECTIONS_.length; i++) {
-      var sec = INTRO_SECTIONS_[i], list = parsed[sec.key] || [];
+// 紹介スライド（ビジター・ゲスト・代理の3人1枚）を、展開した pptx（parts）で作る。
+// 共通の「ビジター紹介」ひな形があれば、それ1つで見出し（シェイプID15）を節ごとに差し替える。
+// 無ければ、登録してある節（ゲスト・代理）のひな形だけでまとめる。
+//   戻り値 { parts（作れなければ null）, total（枚数）, counts, skipped（ひな形の無い節）, noTitle }
+function buildIntroParts_(parsed, outName) {
+  var baseBlob = getTemplateBlob_('intro'), counts = [], skipped = [], total = 0, i, sec, list, groups;
+  if (baseBlob) {
+    var slides = [];
+    for (i = 0; i < INTRO_SECTIONS_.length; i++) {
+      sec = INTRO_SECTIONS_[i]; list = parsed[sec.key] || [];
       if (!list.length) continue;
-      var groups = makeGroups_(list);
+      groups = makeGroups_(list);
       for (var g = 0; g < groups.length; g++) slides.push({ trio: groups[g], title: sec.title });
       counts.push(sec.label + ' ' + list.length + '名（' + groups.length + '枚）');
     }
-    if (!slides.length) return { ok: false, message: 'このシートにビジター・ゲスト・代理のいずれもいません。' };
-
-    var outName = visitorSlideFileName_(sheetName, '紹介スライド・まとめて');
+    if (!slides.length) return { parts: null, total: 0, counts: counts, skipped: skipped, noTitle: false };
     var noTitle = false;
     var blob = buildPptxFromTemplate_(baseBlob, slides, function (xml, item) {
       if (!findShapeRange_(xml, INTRO_TITLE_SHAPE_ID_)) noTitle = true;
       xml = setTextInShape_(xml, INTRO_TITLE_SHAPE_ID_, item.title);
       return buildGroupXml_(xml, item.trio);
     }, outName);
-    // 見出しの枠が無いテンプレートでは、ゲスト・代理のページも「本日のビジター」の見出しのままになる。黙っていない
-    var titleNote = (noTitle && counts.length > 1) || (noTitle && !parsed.visitors.length)
-      ? '\nテンプレートに見出しの枠（図形の番号15）が無いため、ゲスト・代理のページの見出しはテンプレートのままです。' : '';
-
-    var saved = saveOutputFile_(blob, outName);
-    console.log('[VSLIDE] all-intro ' + outName + ' slides=' + slides.length);
-    return { ok: true, url: saved.url, downloadUrl: saved.downloadUrl, fileName: outName, slideCount: slides.length,
-             message: '紹介スライドをまとめて作成しました（' + counts.join(' / ') + '　合計' + slides.length + '枚）。' + titleNote
-               + (parsed.cancelled.length ? '\nSpreadingでキャンセルの方は入れていません: ' + parsed.cancelled.join('、') : '') };
-  } catch (e) {
-    console.error('[VSLIDE] ' + (e && e.stack ? e.stack : e));
-    return { ok: false, message: 'スライドの作成に失敗しました: ' + (e && e.message ? e.message : e) };
+    return { parts: unzipToMap_(blob), total: slides.length, counts: counts, skipped: skipped,
+             noTitle: noTitle && (counts.length > 1 || !parsed.visitors.length) };
   }
-}
-
-// 共通のビジター紹介ひな形が無いときは、登録済みの節だけをまとめる。
-function generateAvailableIntroSlides_(sheetName) {
-  var parsed = parseParticipantSheet_(sheetName);
-  if (!parsed) return { ok: false, message: 'シート「' + sheetName + '」が見つかりません。' };
-  var parts = null, counts = [], skipped = [], total = 0;
-  var outName = visitorSlideFileName_(sheetName, '紹介スライド・まとめて');
-  for (var i = 0; i < INTRO_SECTIONS_.length; i++) {
-    var sec = INTRO_SECTIONS_[i], list = parsed[sec.key] || [];
+  var parts = null;
+  for (i = 0; i < INTRO_SECTIONS_.length; i++) {
+    sec = INTRO_SECTIONS_[i]; list = parsed[sec.key] || [];
     if (!list.length) continue;
     var kind = sec.key === 'visitors' ? 'intro' : sec.key === 'guests' ? 'guest' : 'dairi';
     var tpl = getTemplateBlob_(kind);
     if (!tpl) { skipped.push(sec.label); continue; }
-    var groups = makeGroups_(list);
+    groups = makeGroups_(list);
     var src = unzipToMap_(buildPptxFromTemplate_(tpl, groups, buildGroupXml_, outName));
     if (!parts) parts = src;
     else {
@@ -286,14 +287,133 @@ function generateAvailableIntroSlides_(sheetName) {
     total += groups.length;
     counts.push(sec.label + ' ' + list.length + '名（' + groups.length + '枚）');
   }
-  var note = skipped.length ? '\nテンプレートが未登録、または開けないため省略しました: ' + skipped.join('、') + '。' : '';
-  if (!parts) return { ok: true, skipped: true, slideCount: 0,
-    message: '生成できる紹介スライドがないため、ファイルは作成しませんでした。' + note };
-  syncSections_(parts);
-  var saved = saveOutputFile_(zipFromMap_(parts, outName), outName);
-  return { ok: true, url: saved.url, downloadUrl: saved.downloadUrl, fileName: outName, slideCount: total,
-    message: '紹介スライドをまとめて作成しました（' + counts.join(' / ') + '　合計' + total + '枚）。' + note
-      + (parsed.cancelled.length ? '\nSpreadingでキャンセルの方は入れていません: ' + parsed.cancelled.join('、') : '') };
+  if (parts) syncSections_(parts);
+  return { parts: parts, total: total, counts: counts, skipped: skipped, noTitle: false };
+}
+
+// ビジター紹介・ゲスト紹介・代理紹介を1つのpptxにまとめて作る（buildIntroParts_）。
+// 節ごとに別のテンプレートを使いたい場合は、単体の作成ボタンをお使いください。
+function generateAllIntroSlides(sheetName) {
+  try {
+    if (!sheetName) return { ok: false, message: 'シートが選択されていません。' };
+    var parsed = parseParticipantSheet_(sheetName);
+    if (!parsed) return { ok: false, message: 'シート「' + sheetName + '」が見つかりません。' };
+    var outName = visitorSlideFileName_(sheetName, '紹介スライド・まとめて');
+    var hasBase = !!getTemplateBlob_('intro');
+    var b = buildIntroParts_(parsed, outName);
+    var note = b.skipped.length ? '\nテンプレートが未登録、または開けないため省略しました: ' + b.skipped.join('、') + '。' : '';
+    if (!b.parts) {
+      if (hasBase || !b.skipped.length) return { ok: false, message: 'このシートにビジター・ゲスト・代理のいずれもいません。' };
+      return { ok: true, skipped: true, slideCount: 0, message: '生成できる紹介スライドがないため、ファイルは作成しませんでした。' + note };
+    }
+    // 見出しの枠が無いテンプレートでは、ゲスト・代理のページも「本日のビジター」の見出しのままになる。黙っていない
+    var titleNote = b.noTitle ? '\nテンプレートに見出しの枠（図形の番号15）が無いため、ゲスト・代理のページの見出しはテンプレートのままです。' : '';
+    var saved = saveOutputFile_(zipFromMap_(b.parts, outName), outName);
+    console.log('[VSLIDE] all-intro ' + outName + ' slides=' + b.total);
+    return { ok: true, url: saved.url, downloadUrl: saved.downloadUrl, fileName: outName, slideCount: b.total,
+             message: '紹介スライドをまとめて作成しました（' + b.counts.join(' / ') + '　合計' + b.total + '枚）。' + titleNote + note
+               + (parsed.cancelled.length ? '\nSpreadingでキャンセルの方は入れていません: ' + parsed.cancelled.join('、') : '') };
+  } catch (e) {
+    console.error('[VSLIDE] ' + (e && e.stack ? e.stack : e));
+    return { ok: false, message: 'スライドの作成に失敗しました: ' + (e && e.message ? e.message : e) };
+  }
+}
+
+// === 前半スライドに、ビジター・代理スライドを入れる ===
+// 前半スライドを作るときに、開催日の参加者シートから
+//   ・紹介ページ（ビジター・ゲスト・代理の3人1枚） … 「ビジターご紹介」のページのすぐあと
+//   ・ビジタープレゼンのページ（1人1枚）           … 「ビジターによるプレゼンテーション（20秒）」のページのすぐあと
+// に入れる（ひな形は「ビジター・代理スライド作成」と同じ。別のファイルで作るボタンもそのまま使える）。
+// 前半のひな形の中に「ビジターの紹介」（お名前・会社名・事業内容）のページがあるときは、そちら（expandNativeVisitorPages_）を使う。
+function participantSheetOfDate_(date) {
+  var ss = getSS_(), key = Utilities.formatDate(date, 'Asia/Tokyo', 'yyyyMMdd');
+  if (ss.getSheetByName(key + '参加者')) return key + '参加者';
+  if (ss.getSheetByName(key.slice(4) + '参加者')) return key.slice(4) + '参加者';
+  return '';
+}
+// ひな形を開いて、2つの pptx を作っておく（Driveを読むので、pptxを書き換える前に呼ぶ）
+//   戻り値 { intro, presen（どちらも parts か null）, message（作れなかった・いないときの知らせ）, counts, cancelled }
+function visitorDecksForDate_(date) {
+  if (!date) return null;
+  var sheetName = participantSheetOfDate_(date);
+  if (!sheetName) return { message: '開催日の参加者シートが無いため、ビジター・代理スライドは入れていません。' };
+  var parsed = parseParticipantSheet_(sheetName);
+  if (!parsed) return { message: '開催日の参加者シートが無いため、ビジター・代理スライドは入れていません。' };
+  var out = { intro: null, presen: null, counts: [], notes: [], cancelled: parsed.cancelled || [] };
+  if (!parsed.visitors.length && !parsed.guests.length && !parsed.dairi.length) {
+    out.message = '参加者シート（' + sheetName + '）にビジター・ゲスト・代理がいないため、ビジター・代理スライドは入れていません。';
+    return out;
+  }
+  var b = buildIntroParts_(parsed, 'intro.pptx');
+  if (b.parts) { out.intro = b.parts; out.introCount = b.total; out.counts = b.counts; }
+  if (b.skipped.length) out.notes.push('紹介ページのひな形が未登録のため省略: ' + b.skipped.join('、'));
+  else if (!b.parts) out.notes.push('紹介ページのひな形（ビジター紹介）が未登録のため、紹介ページは入れていません');
+  if (parsed.visitors.length) {
+    var tpl = getTemplateBlob_('presen');
+    if (tpl) {
+      var sec = chapterPresenSeconds_().visitor;
+      out.presen = unzipToMap_(buildPptxFromTemplate_(tpl, parsed.visitors, function (xml, v) { return buildPresenXml_(xml, v, sec); }, 'presen.pptx'));
+      out.presenCount = parsed.visitors.length;
+    } else out.notes.push('ビジタープレゼンのひな形が未登録のため、ビジタープレゼンのページは入れていません');
+  }
+  return out;
+}
+// 差し込む場所（そのページのパス）。見つからなければ ''
+function visitorIntroAnchor_(parts) {
+  return slideOrder_(parts).filter(function (p) {
+    var t = slideText_(xmlOf_(parts, p) || '').replace(/[\s　]/g, '');
+    return t.indexOf('ビジターご紹介') >= 0 || t.indexOf('ビジター紹介') >= 0 && t.indexOf('お名前') >= 0;
+  })[0] || '';
+}
+function visitorPresenAnchor_(parts) {
+  var cands = slideOrder_(parts).filter(function (p) {
+    return slideText_(xmlOf_(parts, p) || '').replace(/[\s　]/g, '').indexOf('ビジターによるプレゼンテーション') >= 0;
+  });
+  return cands.filter(function (p) {
+    var t = slideText_(xmlOf_(parts, p) || '').replace(/[\s　]/g, '');
+    return t.indexOf('20秒') >= 0 || t.indexOf('事業内容') >= 0;
+  })[0] || cands[0] || '';
+}
+// src の全ページを、parts の after のページのすぐあとに入れる。戻り値 入れたページのパス
+function insertDeckAfter_(parts, src, after) {
+  fitSourceToTargetSize_(parts, src);
+  var made = [], order = slideOrder_(src);
+  for (var i = 0; i < order.length; i++) made = made.concat(importSlideCopies_(parts, src, order[i], 1).slides);
+  var paths = made.map(function (s) { return s.path; });
+  var rest = slideEntries_(parts).filter(function (e) { return paths.indexOf(e.path) < 0; }), out = [];
+  for (var j = 0; j < rest.length; j++) {
+    out.push(rest[j]);
+    if (rest[j].path === after) out = out.concat(made);
+  }
+  setSlideEntries_(parts, out);
+  return paths;
+}
+function insertVisitorDecks_(parts, decks) {
+  if (!decks) return null;
+  if (!decks.intro && !decks.presen) {
+    var m0 = decks.message || '';
+    if (decks.notes && decks.notes.length) m0 += (m0 ? '\n' : '') + '⚠ ' + decks.notes.join('。');
+    return m0 ? { message: m0 } : null;
+  }
+  var msgs = [], paths = [];
+  if (decks.intro) {
+    var a = visitorIntroAnchor_(parts);
+    if (a) {
+      paths = paths.concat(insertDeckAfter_(parts, decks.intro, a));
+      msgs.push('ビジター・ゲスト・代理の紹介ページを「ビジターご紹介」のあとに入れました（' + decks.counts.join(' / ') + '）。');
+    } else msgs.push('⚠ 「ビジターご紹介」のページが見つからないため、紹介ページは入れていません。');
+  }
+  if (decks.presen) {
+    var b = visitorPresenAnchor_(parts);
+    if (b) {
+      paths = paths.concat(insertDeckAfter_(parts, decks.presen, b));
+      msgs.push('ビジタープレゼンのページを「ビジターによるプレゼンテーション」のあとに入れました（' + decks.presenCount + '名）。');
+    } else msgs.push('⚠ 「ビジターによるプレゼンテーション」のページが見つからないため、ビジタープレゼンのページは入れていません。');
+  }
+  if (paths.length) syncSections_(parts);
+  if (decks.notes && decks.notes.length) msgs.push('⚠ ' + decks.notes.join('。') + '。');
+  if (decks.cancelled && decks.cancelled.length) msgs.push('Spreadingでキャンセルの方は入れていません: ' + decks.cancelled.join('、'));
+  return { message: msgs.join('\n'), paths: paths };
 }
 
 // type: 'presen' | 'intro' | 'guest' | 'dairi'

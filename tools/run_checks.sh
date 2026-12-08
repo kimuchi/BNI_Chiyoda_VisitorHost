@@ -58,6 +58,7 @@ echo "── スライド"
 run "BNI統計情報（月次保存・1ページと2ページ・書式・過去の開催日・台本・保存の競合）" node tools/check_bni_stats.js
 run "定例会スライド（指示どおりか）" node tools/check_meeting_slides.js
 run "ビジター・代理スライド（「$」の入った名前・テンプレートの2ページ目・消した枠・キャンセルの方・会社名44pt／カテゴリー32pt・どのページも自動で次へ進めない・ファイル名）" node tools/check_visitor_slides.js
+run "前半にビジター・代理スライド（紹介ページは「ビジターご紹介」のあと・ビジタープレゼンは「ビジターによるプレゼンテーション」のあと・人数ぶん・セクション・知らせ）" node tools/check_visitor_in_first.js
 run "会社名・カテゴリーの組版（メンバー・リファーラル：44pt／32ptにそろえる・入らなければ同じ大きさで2行・語の途中で折らない・名簿の改行を外す）" node tools/check_layout_sizes.js
 run "リファーラル発表のカテゴリー（1行は32ptのまま・2行は前面に出し数字にかからないところまで・カウントダウンを下げる／数字の箱の上を縮める・会社名も2行の方も32pt・帯の外や下の文字に隠れない・名簿の改行）" node tools/check_referral_category.js
 run "欠席の方のページを作らない（ウィークリープレゼン・リファーラル発表：欄の読み方・名字を空白で並べた書き方（事前MTGの人数も）・名簿の方に合わせる・NEXT／次の発表者・外す・足す・トークスクリプトの名簿の先頭）" node tools/check_absent_skip.js
