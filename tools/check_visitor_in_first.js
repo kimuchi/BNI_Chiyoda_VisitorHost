@@ -90,6 +90,29 @@ const sectionIds = (parts) => [...(F.xmlOf_(parts, 'ppt/presentation.xml').match
   ck(J(sectionIds(parts).slice().sort()) === J(entries.slice().sort()), '1) セクションに足したページが入っていない: ' + J({ sec: sectionIds(parts), entries }));
   const it = integrity(zipOf(parts), 'both');
   ck(it.ok, '1) pptxが壊れている: ' + it.out);
+  // マスター・画像は1回だけ写す（ページごとに写し直すと、ファイルがとても大きくなり、ドライブに書き込めなくなる）
+  const media = (ps) => Object.keys(ps).filter((k) => /^ppt\/media\//.test(k)).length;
+  const masters = (ps) => Object.keys(ps).filter((k) => /^ppt\/slideMasters\/[^/]+\.xml$/.test(k)).length;
+  const base = partsOf(firstHalf());
+  if (process.env.SHOWCOUNTS) console.log(J({ media: [media(base), media(parts), media(decks.intro), media(decks.presen)], masters: [masters(base), masters(parts)] }));
+  ck(media(parts) - media(base) <= media(decks.intro) + media(decks.presen) && masters(parts) - masters(base) <= 2,
+     '1) ページごとにマスター・画像を写し直している: ' + J({ media: [media(base), media(parts), media(decks.intro), media(decks.presen)], masters: [masters(base), masters(parts)] }));
+}
+// ===== 1b) 同じ中身の画像を1つにまとめる（dedupeMedia_）=====
+{
+  const parts = partsOf(firstHalf()), imgs = Object.keys(parts).filter((k) => /^ppt\/media\//.test(k));
+  const relsOf = Object.keys(parts).filter((k) => /\.rels$/.test(k) && imgs.some((m) => F.xmlOf_(parts, k).includes(m.replace(/^ppt\//, '../'))));
+  if (imgs.length && relsOf.length) {
+    const src = imgs[0], copy = src.replace(/(\.[^.]+)$/, 'dup$1'), rp = relsOf[0];
+    parts[copy] = new env.FakeBlob(Buffer.from(parts[src]._buf), '', copy);
+    F.putXml_(parts, rp, F.xmlOf_(parts, rp).replace('../' + src.replace(/^ppt\//, ''), '../' + copy.replace(/^ppt\//, '')));
+    const r = F.dedupeMedia_(parts);
+    ck(r.removed === 1 && !parts[copy] && F.xmlOf_(parts, rp).includes('../' + src.replace(/^ppt\//, '')) && !F.xmlOf_(parts, rp).includes('dup'),
+       '1b) 同じ画像をまとめていない: ' + J({ r, rels: F.xmlOf_(parts, rp).slice(0, 400) }));
+    const it = integrity(zipOf(parts), 'dedupe');
+    ck(it.ok, '1b) まとめたあとのpptxが壊れている: ' + it.out);
+    ck(F.dedupeMedia_(parts).removed === 0, '1b) まとめ直しで消した');
+  } else ck(false, '1b) 確かめに使う画像がひな形に無い');
 }
 // ===== 2) 知らせ：参加者シートが無い・誰もいない・ひな形が未登録・場所が無い =====
 {

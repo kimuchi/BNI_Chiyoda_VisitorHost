@@ -278,9 +278,9 @@ function buildIntroParts_(parsed, outName) {
     if (!parts) parts = src;
     else {
       fitSourceToTargetSize_(parts, src);
-      var entries = slideEntries_(parts), order = slideOrder_(src);
+      var entries = slideEntries_(parts), order = slideOrder_(src), shared = {};
       for (var j = 0; j < order.length; j++) {
-        entries = entries.concat(importSlideCopies_(parts, src, order[j], 1).slides);
+        entries = entries.concat(importSlideCopies_(parts, src, order[j], 1, shared).slides);
       }
       setSlideEntries_(parts, entries);
     }
@@ -377,8 +377,8 @@ function visitorPresenAnchor_(parts) {
 // src の全ページを、parts の after のページのすぐあとに入れる。戻り値 入れたページのパス
 function insertDeckAfter_(parts, src, after) {
   fitSourceToTargetSize_(parts, src);
-  var made = [], order = slideOrder_(src);
-  for (var i = 0; i < order.length; i++) made = made.concat(importSlideCopies_(parts, src, order[i], 1).slides);
+  var made = [], order = slideOrder_(src), shared = {};          // マスター・画像は1回だけ写す
+  for (var i = 0; i < order.length; i++) made = made.concat(importSlideCopies_(parts, src, order[i], 1, shared).slides);
   var paths = made.map(function (s) { return s.path; });
   var rest = slideEntries_(parts).filter(function (e) { return paths.indexOf(e.path) < 0; }), out = [];
   for (var j = 0; j < rest.length; j++) {

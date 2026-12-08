@@ -272,11 +272,15 @@ function findSlideWithText_(parts, text) {
 // 同じ中身があれば、それを使う（写さない。同じ土台から作ったひな形なら、何も足さずに済む）。
 // ページは count 枚写す（同じ画像などは1回だけ写して使い回す）。ノートは写さない。並びには入れない（setSlideEntries_ で入れる）。
 //   戻り値 { slides: [{ id: 0, rid, path }], importedMaster: 写したか, sizeDiffers: ページの大きさが違うか }
-function importSlideCopies_(target, source, slidePath, count) {
-  var ctx = { target: target, source: source, map: {} };
+// shared … 同じ source から何枚かを別々に写すときに、同じものを渡す（{}）。マスター・レイアウト・画像などの部品を
+//           1回だけ写して使い回す（渡さないと、写すたびにマスターや画像を写し直し、ファイルがとても大きくなる）
+function importSlideCopies_(target, source, slidePath, count, shared) {
+  var ctx = shared && shared.ctx && shared.ctx.source === source && shared.ctx.target === target ? shared.ctx
+          : { target: target, source: source, map: {} };
+  if (shared) shared.ctx = ctx;
   var srels = xmlOf_(source, partRelsPath_(slidePath)) || '';
   var layoutAbs = relTargetOfType_(source, slidePath, 'slideLayout');
-  var useLayout = layoutAbs ? sameLayoutIn_(target, source, layoutAbs) : '';
+  var useLayout = layoutAbs ? (ctx.map[layoutAbs] || sameLayoutIn_(target, source, layoutAbs)) : '';
   var imported = false;
   if (layoutAbs && !useLayout) {
     var masterAbs = relTargetOfType_(source, layoutAbs, 'slideMaster');
@@ -474,4 +478,56 @@ function registerSlideMaster_(target, masterPath) {
   prs = /<\/p:sldMasterIdLst>/.test(prs) ? prs.replace('</p:sldMasterIdLst>', entry + '</p:sldMasterIdLst>')
                                           : prs.replace(/(<p:presentation\b[^>]*>)/, '$1<p:sldMasterIdLst>' + entry + '</p:sldMasterIdLst>');
   putXml_(target, 'ppt/presentation.xml', prs);
+}
+
+// 同じ中身の画像・音・動画（ppt/media/ の部品）を1つにまとめる（関係の行き先を残すほうへ付け替え、重なったほうを消す）。
+// ひな形やページを写すと、同じ画像が別の名前でいくつも入ることがある（写真・背景・ロゴなど）。
+// Apps Script が書き込めるファイルの大きさには上限（50MB）があるので、保存の前に減らす。
+// 戻り値 { removed: 消した数, saved: 減った大きさ（バイト） }
+function dedupeMedia_(parts) {
+  var bySize = {}, p, dup = {}, removed = 0, saved = 0;
+  for (p in parts) {
+    if (!/^ppt\/media\/[^\/]+$/.test(p)) continue;
+    var b = parts[p], bytes = b.getBytes(), key = String(bytes.length) + (p.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+    (bySize[key] = bySize[key] || []).push({ path: p, bytes: bytes });
+  }
+  var same = function (x, y) {
+    if (x.length !== y.length) return false;
+    for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  for (var k in bySize) {
+    var list = bySize[k];
+    if (list.length < 2) continue;
+    list.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+    for (var i = 0; i < list.length; i++) {
+      if (dup[list[i].path]) continue;
+      for (var j = i + 1; j < list.length; j++) {
+        if (!dup[list[j].path] && same(list[i].bytes, list[j].bytes)) { dup[list[j].path] = list[i].path; saved += list[j].bytes.length; }
+      }
+    }
+  }
+  if (!Object.keys(dup).length) return { removed: 0, saved: 0 };
+  for (p in parts) {
+    if (!/\.rels$/.test(p)) continue;
+    var rels = xmlOf_(parts, p), owner = p.replace(/\/_rels\/([^\/]+)\.rels$/, '/$1'), dir = posixDir_(owner), changed = false;
+    if (owner === p) dir = '';                                    // _rels/.rels（パッケージの関係）
+    var out = rels.replace(/<Relationship\b[^>]*\/>/g, function (rel) {
+      if (/TargetMode="External"/.test(rel)) return rel;
+      var tgt = (rel.match(/Target="([^"]+)"/) || [])[1] || '';
+      var abs = tgt.charAt(0) === '/' ? tgt.slice(1) : normPartPath_(dir, tgt);
+      if (!dup[abs]) return rel;
+      changed = true;
+      return rel.replace(/Target="[^"]+"/, 'Target="' + relPathFrom_(dir, dup[abs]) + '"');
+    });
+    if (changed) putXml_(parts, p, out);
+  }
+  var ct = xmlOf_(parts, '[Content_Types].xml') || '';
+  for (p in dup) {
+    delete parts[p];
+    removed++;
+    ct = ct.replace(new RegExp('<Override PartName="/' + p.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '"[^>]*\/>'), '');
+  }
+  putXml_(parts, '[Content_Types].xml', ct);
+  return { removed: removed, saved: saved };
 }
