@@ -146,7 +146,18 @@ function saveOutputFile_(blob, fileName) {
       file = folder.createFile(blob.setName(fileName));
     }
   } catch (e) {
-    throw new Error('「' + folder.getName() + '」にファイルを書き込めませんでした。' + driveHelpHint_(e));
+    // 大きすぎて書き込めない（DriveApp で書けるのは50MBまで）ときは、ドライブに少しずつ送る（再開可能なアップロード）
+    if (!SIZE_LIMIT_RE_.test(String(e && e.message ? e.message : e))) {
+      throw new Error('「' + folder.getName() + '」にファイルを書き込めませんでした。' + driveHelpHint_(e));
+    }
+    try {
+      if (file && !isTrashed_(file)) { try { file.setTrashed(true); } catch (e2) {} }
+      file = DriveApp.getFileById(uploadLargeFile_(blob, fileName, folder.getId()));
+      console.log('[DRIVE] 大きなファイルを分けて送りました: ' + fileName + ' ' + blob.getBytes().length + 'バイト');
+    } catch (e3) {
+      throw new Error('「' + folder.getName() + '」にファイルを書き込めませんでした（ファイルが大きすぎます。分けて送るのにも失敗しました: '
+        + (e3 && e3.message ? e3.message : e3) + '）。ひな形の写真を圧縮する・使っていない動画や音を外すなどで、ひな形を小さくしてください（マニュアル「ひな形を小さくする」）。');
+    }
   }
   // リンク共有は組織の設定で禁止されていることがある。
   // 共有できなくてもファイル自体は保存できているので、ここでは止めない。
@@ -165,6 +176,35 @@ function saveOutputFile_(blob, fileName) {
   // そのままダウンロードできるURLも返す。
   return { id: file.getId(), url: file.getUrl(), name: fileName, shared: shared, shareError: shared ? '' : shareError,
            downloadUrl: 'https://drive.google.com/uc?export=download&id=' + file.getId() };
+}
+
+// DriveApp・Drive.Files で書き込めない大きさのときのエラー（「ファイル サイズの上限を超えています」など）
+var SIZE_LIMIT_RE_ = /サイズの上限|上限を超え|too large|exceeds the maximum|maximum (file )?size|size limit/i;
+// 再開可能なアップロード（Drive API v3）で、少しずつ送って新しいファイルを作る。戻り値 ファイルのID
+// 1回に送るのは 256KB の倍数（最後だけ端数）。Apps Script の1回の通信の上限（50MB）より小さく
+var UPLOAD_CHUNK_ = 256 * 1024 * 40;                  // 10MB
+function uploadLargeFile_(blob, fileName, folderId) {
+  var bytes = blob.getBytes(), total = bytes.length, type = blob.getContentType() || 'application/octet-stream';
+  var auth = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  var start = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: Object.assign({ 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(total) }, auth),
+    payload: JSON.stringify({ name: fileName, parents: [folderId], mimeType: type })
+  });
+  var hs = start.getAllHeaders ? start.getAllHeaders() : start.getHeaders();
+  var url = hs.Location || hs.location;
+  if (start.getResponseCode() !== 200 || !url) throw new Error('アップロードを始められませんでした（' + start.getResponseCode() + ' ' + start.getContentText().slice(0, 200) + '）');
+  for (var from = 0; from < total; from += UPLOAD_CHUNK_) {
+    var to = Math.min(total, from + UPLOAD_CHUNK_);
+    var res = UrlFetchApp.fetch(url, { method: 'put', muteHttpExceptions: true, contentType: type,
+      headers: { 'Content-Range': 'bytes ' + from + '-' + (to - 1) + '/' + total }, payload: bytes.slice(from, to) });
+    var code = res.getResponseCode();
+    if (to < total ? code !== 308 : (code !== 200 && code !== 201)) {
+      throw new Error('アップロードの途中で失敗しました（' + code + ' ' + res.getContentText().slice(0, 200) + '）');
+    }
+    if (to === total) return JSON.parse(res.getContentText()).id;
+  }
+  throw new Error('アップロードできませんでした（空のファイル）');
 }
 
 // === PowerPointテンプレートの登録 ===
