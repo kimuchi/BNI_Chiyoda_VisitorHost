@@ -101,6 +101,35 @@ ck(/not found/.test(F.getMemberBookFileInfo().file.error), '見つからない�
   s1 = F.saveOutputFile_(F.Utilities.newBlob('x', 'text/plain', 'b.txt'), 'b.txt');
   ck(/^N/.test(s1.id) && s1.shared === false && /見本：共有を変える権限がありません/.test(s1.shareError), '共有できないときの理由: ' + J(s1));
 }
+// 大きすぎて書き込めない（ファイル サイズの上限を超えています）ときは、少しずつ送る（再開可能なアップロード）
+{
+  const mk = (id, o) => Object.assign({ id, trashed: false, access: 'ANYONE_WITH_LINK', canShare: true }, o);
+  const fobj = (x) => ({ getId: () => x.id, isTrashed: () => x.trashed, getUrl: () => 'https://drive.test/' + x.id,
+    setTrashed: (t) => { x.trashed = t; }, getSharingAccess: () => x.access, setSharing: () => {} });
+  const old = mk('OLD');
+  const folder = { getId: () => 'OUTF', getName: () => '03_生成物',
+    getFilesByName: () => { let i = 0; const a = [fobj(old)]; return { hasNext: () => i < a.length, next: () => a[i++] }; },
+    createFile: () => { throw new Error('ファイル 見本.pptx はファイル サイズの上限を超えています。'); } };
+  F.getAssetFolder_ = () => folder;
+  F.Drive.Files.update = () => { throw new Error('ファイル サイズの上限を超えています。'); };
+  F.DriveApp.getFileById = (id) => fobj(mk(id));
+  const saveChunk = F.UPLOAD_CHUNK_;
+  vm.runInContext('UPLOAD_CHUNK_ = 4;', F);                    // 小さく分けて、途中（308）と最後（200）を通す
+  const got = [];
+  env.fetchPlan.push((url, o) => { got.push({ url, o }); return { code: 200, body: Buffer.from(''), type: 'text/plain', headers: { Location: 'https://upload.test/session1' } }; });
+  for (let i = 0; i < 3; i++) env.fetchPlan.push((url, o) => { got.push({ url, o }); return i < 2 ? { code: 308, body: Buffer.from(''), type: 'text/plain' } : { code: 200, body: Buffer.from('{"id":"BIG1"}'), type: 'application/json' }; });
+  const s2 = F.saveOutputFile_(F.Utilities.newBlob('0123456789', 'application/octet-stream', '見本.pptx'), '見本.pptx');
+  const ranges = got.slice(1).map((g) => g.o.headers['Content-Range']);
+  ck(s2.id === 'BIG1' && old.trashed && /uploadType=resumable/.test(got[0].url) && JSON.parse(got[0].o.payload).parents[0] === 'OUTF'
+     && J(ranges) === J(['bytes 0-3/10', 'bytes 4-7/10', 'bytes 8-9/10']) && got.slice(1).every((g) => g.url === 'https://upload.test/session1'),
+     '大きなファイルを分けて送っていない: ' + J({ s2, ranges, trashed: old.trashed }));
+  // 分けて送るのにも失敗したら、ひな形を小さくするよう知らせる
+  env.fetchPlan.push(() => ({ code: 403, body: Buffer.from('forbidden'), type: 'text/plain' }));
+  let msg = '';
+  try { F.saveOutputFile_(F.Utilities.newBlob('0123456789', 'application/octet-stream', '見本.pptx'), '見本.pptx'); } catch (e) { msg = e.message; }
+  ck(/大きすぎます/.test(msg) && /ひな形を小さく/.test(msg), '分けて送れなかったときの知らせ: ' + msg);
+  vm.runInContext('UPLOAD_CHUNK_ = ' + saveChunk + ';', F);
+}
 
 if (fails.length) { console.log('NG ' + fails.length + '件 / ' + checks + '件の検査'); fails.forEach((f) => console.log('  - ' + f)); process.exit(1); }
 console.log('ドライブのメンバーブックの差し替え: 検査 ' + checks + ' 件 OK');
