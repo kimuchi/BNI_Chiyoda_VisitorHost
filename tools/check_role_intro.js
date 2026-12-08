@@ -427,6 +427,22 @@ ck(S5.includes('見本　七子') && S5.includes(vhMembers.join('、')) && F.sli
      'カテゴリー：2行の切れ目が不自然: ' + JSON.stringify(ls));
   ck(F.slideText_(x.match(/<a:p>[\s\S]*?<\/a:p>/)[0]) === '見本 会社', 'カテゴリー：ほかの段落を変えた');
 }
+// お名前が替わらなかった枠（ひな形の文字のまま）のカテゴリーも、PowerPoint に折らせない（riCategoryKeep_）
+{
+  const E = 12700, one = (w, text, pt) => `<p:sld><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="7" name="カテゴリー"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * E}" cy="${50 * E}"/></a:xfrm></p:spPr>`
+    + `<p:txBody><a:bodyPr wrap="square" lIns="0" rIns="0"/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP" sz="${pt * 100}"/><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`;
+  const szs = (x) => [...x.matchAll(/\ssz="(\d+)"/g)].map((m) => +m[1] / 100);
+  const brs = (x) => (x.match(/<a:br\b/g) || []).length;
+  // 少しだけはみ出す：小さくして1行
+  let x = F.riCategoryKeep_(one(190, '不動産売買仲介（相続）', 18), '7', 190 * E);
+  ck(brs(x) === 0 && szs(x).every((v) => v < 18 && v >= 18 * 0.7) && F.slideText_(x) === '不動産売買仲介（相続）', 'ひな形のカテゴリー：小さくして1行にならない: ' + JSON.stringify([szs(x), F.slideText_(x)]));
+  // 入る：変えない
+  const fit = one(300, '不動産買取', 18);
+  ck(F.riCategoryKeep_(fit, '7', 300 * E) === fit, 'ひな形のカテゴリー：入るのに変えた');
+  // とても狭い：自然な切れ目の2行
+  x = F.riCategoryKeep_(one(120, '不動産売買仲介（相続）', 18), '7', 120 * E);
+  ck(brs(x) === 1 && !/（相$/.test(F.slideText_(x.replace(/<a:br\b[\s\S]*?(<\/a:br>|\/>)[\s\S]*$/, ''))), 'ひな形のカテゴリー：2行の切れ目: ' + x.match(/<a:p>[\s\S]*<\/a:p>/)[0]);
+}
 
 console.log(`役職のメンバー紹介: 検査 ${checks} 件`);
 if (fails.length) {

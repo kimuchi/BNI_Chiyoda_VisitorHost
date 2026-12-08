@@ -642,17 +642,33 @@ function riCategoryTokens_(xml, map) {
       var p = seg.substring(ps[i].start, ps[i].end), m = slideText_(p).trim().match(/^\{\{([^{}]{1,60}カテゴリー(?:（）|\(\))?)\}\}$/);
       var text = m && Object.prototype.hasOwnProperty.call(map, m[1]) ? map[m[1]] : '', pt = text ? riParaPt_(seg, p) : 0;
       if (!pt) continue;
-      var w = riInnerPt_(seg, s.acx), lay;
-      if (CB_.fits(text, pt, w)) lay = { lines: [text], pt: pt };
-      else {
-        var fit = Math.floor(w / CB_.lineWidthPt(text, 1) * 2) / 2;
-        lay = fit >= pt * RI_CAT_ONE_MIN_ ? { lines: [text], pt: fit } : riCompanyTwoLines_(text, w, pt, pt / 2);
-      }
+      var lay = riCatLayout_(text, riInnerPt_(seg, s.acx), pt);
       seg = seg.substring(0, ps[i].start) + riParaLines_(p, lay.lines, lay.pt, pt) + seg.substring(ps[i].end);
     }
     xml = xml.substring(0, r.start) + seg + xml.substring(r.end);
   });
   return xml;
+}
+
+function riCatLayout_(text, w, pt) {
+  if (CB_.fits(text, pt, w)) return { lines: [text], pt: pt };
+  var fit = Math.floor(w / CB_.lineWidthPt(text, 1) * 2) / 2;
+  return fit >= pt * RI_CAT_ONE_MIN_ ? { lines: [text], pt: fit } : riCompanyTwoLines_(text, w, pt, pt / 2);
+}
+// お名前が替わらなかった枠（ひな形の文字のまま）のカテゴリーも、同じ決め方で行を分ける
+// （ひな形の「不動産売買仲介（相続）」が、PowerPoint の折り返しで「（相／続）」のように切れていた）。
+// 文字の段落が1つだけ・中に改行の無い枠だけ（ひな形で行を分けてあるものはそのまま）
+function riCategoryKeep_(xml, id, wEmu) {
+  var r = findShapeRange_(xml, id);
+  if (!r) return xml;
+  var seg = xml.substring(r.start, r.end), ps = findTagRanges_(seg, 'a:p').filter(function (q) { return slideText_(seg.substring(q.start, q.end)).trim(); });
+  if (ps.length !== 1) return xml;
+  var p = seg.substring(ps[0].start, ps[0].end), text = slideText_(p).trim(), pt = riParaPt_(seg, p);
+  if (!pt || /<a:br\b/.test(p) || /\{\{/.test(text)) return xml;
+  var lay = riCatLayout_(text, riInnerPt_(seg, wEmu), pt);
+  if (lay.lines.length === 1 && Math.abs(lay.pt - pt) < 1e-6) return xml;
+  seg = seg.substring(0, ps[0].start) + riParaLines_(p, lay.lines, lay.pt, pt) + seg.substring(ps[0].end);
+  return xml.substring(0, r.start) + seg + xml.substring(r.end);
 }
 
 // 写真の枠 {{○○写真}}：その方の写真に替える。居ない方・写真の無い方の枠は消す（前の方の写真を残さない）
@@ -850,6 +866,13 @@ function applyRoleIntro_(parts, data, cache) {
           if (n > counts[k]) res.overflow.push(riTeamBase_(k, data) + '（' + n + '名のうち' + counts[k] + '名ぶんの枠）');
         });
         if (write.length) xml = riWriteSlots_(xml, write, data, fits);
+        // 替わらなかった方の枠のカテゴリーも、不自然に折れないようにする
+        det.slots.forEach(function (sl) {
+          if (write.indexOf(sl) >= 0) return;
+          (sl.fields || []).forEach(function (f) {
+            if (f.field === 'カテゴリー' && f.loc && f.loc.type === 'shape' && f.loc.w) xml = riCategoryKeep_(xml, f.loc.id, f.loc.w);
+          });
+        });
         // 役職の写真のアニメーションは外す（替わらなかった方の写真も。ひな形で1人だけに動きが付いていることがある）
         xml = riDropAnims_(xml, det.slots.map(function (sl) { return sl.photo; }).filter(Boolean));
       }
