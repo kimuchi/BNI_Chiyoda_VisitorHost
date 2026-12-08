@@ -242,6 +242,13 @@ step('ビジタープレゼンの組み方', () => {
   x = srv.buildPresenXml_(roomy, { name: '見本 来人', company: '見本コンサルティングオフィス株式会社', category: '税理士' }, 0);
   ck(J(linesOf(x)) === J(['見本コンサルティングオフィス', '株式会社']) && sz(x, 27).every((v) => v < 44 && v >= 36) && sz(x, 29).every((v) => v === 32),
      '4b) 長い社名の2行: ' + J({ lines: linesOf(x), company: sz(x, 27), category: sz(x, 29) }));
+  // 【カテゴリー】は、できるだけ1行に（1行に入る大きさまで小さくし、折り返さない）
+  const catSp = (xx) => xx.match(/<p:cNvPr id="29"[\s\S]*?<\/p:sp>/)[0];
+  x = make('見本商事', '【見本カテゴリーとても長い名前の専門分野サービス】');
+  ck(sz(x, 29).every((v) => v < 32 && v >= 14) && /wrap="none"/.test(catSp(x)),
+     '4b) 長い【カテゴリー】が1行にならない: ' + J({ category: sz(x, 29), noWrap: /wrap="none"/.test(catSp(x)) }));
+  x = make('見本商事', '【税理士】');
+  ck(sz(x, 29).every((v) => v === 32), '4b) 短い【カテゴリー】の大きさ: ' + J(sz(x, 29)));
 });
 
 // ---- 5) メールのひな形も、お名前の「$」をそのまま差し込む ----
