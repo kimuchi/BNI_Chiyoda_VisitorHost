@@ -149,6 +149,9 @@ function editPptxOnServer_(kind, outName, editFn) {
   var info = editFn(map, { fileName: file.getName(), partCount: count });
   var t3 = new Date().getTime();
 
+  // 同じ中身の画像・音などを1つにまとめてから包む（書き込める大きさの上限 50MB に近づかないように）
+  var dd = { removed: 0, saved: 0 };
+  try { dd = dedupeMedia_(map); } catch (e) { console.warn('[PPTX] 画像をまとめられませんでした: ' + (e && e.message ? e.message : e)); }
   var out = zipFromMap_(map, outName);
   var t4 = new Date().getTime();
 
@@ -156,8 +159,8 @@ function editPptxOnServer_(kind, outName, editFn) {
   var t5 = new Date().getTime();
 
   var timing = { 読込: t1 - t0, 展開: t2 - t1, 書換: t3 - t2, 再梱包: t4 - t3, 保存: t5 - t4, 合計: t5 - t0 };
-  console.log('[PPTX] ' + outName + ' parts=' + count + ' timing=' + JSON.stringify(timing));
-  return { saved: saved, partCount: count, timing: timing, info: info };
+  console.log('[PPTX] ' + outName + ' parts=' + count + ' dedupe=' + JSON.stringify(dd) + ' timing=' + JSON.stringify(timing));
+  return { saved: saved, partCount: count, timing: timing, info: info, dedupe: dd };
 }
 
 // pptx を展開して { パーツ名: Blob } にする（ディレクトリは捨てる。Blobのまま保持し、getBytesしない）
