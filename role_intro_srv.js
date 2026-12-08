@@ -126,22 +126,51 @@ function riPerson_(name, byName) {
 }
 // holders … { president: '氏名', … }、teams … [{ key, name, members: [{ name }] }]（その期に登録してあれば）、
 // members … メンバー名簿。holdersOk / teamsOk … 使えるか（どちらも無ければ、差し込み口の無いページには触らない）
+// 名簿に居ない方（退会した方など）：チームのメンバーからは外す（スライドに出さない）。役職の担当者は外さずに知らせる。
+//   gone … チームから外した方 [{ team, name }]、goneHolders … 名簿に居ない担当者 [{ role, name }]（名簿が空のときは見ない）
 function riDataFrom_(term, label, holders, holdersFrom, teams, teamsRegistered, members) {
-  var byName = {};
-  (members || []).forEach(function (m) { byName[normName_(m.name)] = m; });
-  var roles = {}, anyHolder = false;
+  var byName = {}, byKey = {}, key = typeof photoKey_ === 'function' ? photoKey_ : normName_;
+  (members || []).forEach(function (m) { byName[normName_(m.name)] = m; byKey[key(m.name)] = m; });
+  var check = (members || []).length > 0;
+  var inRoster = function (nm) { return !check || !!(byName[normName_(nm)] || byKey[key(nm)]); };
+  var person = function (nm) {
+    var m = byName[normName_(nm)] || byKey[key(nm)];
+    if (m && !byName[normName_(nm)]) byName[normName_(nm)] = m;   // 異体字で見つかった方も、名簿の書き方で入れる
+    return riPerson_(nm, byName);
+  };
+  var roles = {}, anyHolder = false, gone = [], goneHolders = [];
   ROLE_DEFS_.forEach(function (r) {
-    roles[r.key] = holders && holders[r.key] ? riPerson_(holders[r.key], byName) : null;
+    roles[r.key] = holders && holders[r.key] ? person(holders[r.key]) : null;
     if (roles[r.key]) anyHolder = true;
+    if (roles[r.key] && !inRoster(holders[r.key])) goneHolders.push({ role: r.label, name: roles[r.key].name });
   });
   var tms = {}, names = {}, anyMember = false;
   (teams || []).forEach(function (t) {
-    tms[t.key] = (t.members || []).map(function (m) { return riPerson_(m.name, byName); }).filter(Boolean);
+    tms[t.key] = (t.members || []).filter(function (m) {
+      var nm = String(m && m.name || '').trim();
+      if (nm && !inRoster(nm)) { gone.push({ team: t.name, name: nm }); return false; }
+      return true;
+    }).map(function (m) { return person(m.name); }).filter(Boolean);
     names[t.key] = t.name;
     if (tms[t.key].length) anyMember = true;
   });
   return { term: term, label: label, roles: roles, teams: tms, teamNames: names, holdersFrom: holdersFrom,
-           holdersOk: holdersFrom != null && anyHolder, teamsOk: !!teamsRegistered && anyMember };
+           holdersOk: holdersFrom != null && anyHolder, teamsOk: !!teamsRegistered && anyMember, gone: gone, goneHolders: goneHolders };
+}
+// 名簿に居ない方の知らせ（画面・作ったあとのメッセージ）
+function riGoneNote_(data) {
+  var out = [];
+  if (data && data.gone && data.gone.length) {
+    out.push('名簿に居ない方（退会した方など）は、チームのページに入れていません: '
+      + data.gone.map(function (g) { return g.name + '（' + g.team + '）'; }).join('、')
+      + '。「役職・チーム（半期ごと）」の登録から消してください');
+  }
+  if (data && data.goneHolders && data.goneHolders.length) {
+    out.push('名簿に居ない担当者がいます（そのまま入れています）: '
+      + data.goneHolders.map(function (g) { return g.role + ' ' + g.name; }).join('、')
+      + '。違っていれば「役職・チーム（半期ごと）」の登録を直してください');
+  }
+  return out;
 }
 // その開催日の期
 function riDataOfDate_(date) {
@@ -157,7 +186,8 @@ function getRoleIntroPreview(dateStr) {
              teamsOk: data.teamsOk,
              holders: ROLE_DEFS_.map(function (r) { return { label: r.label, name: data.roles[r.key] ? data.roles[r.key].name : '' }; }),
              teams: Object.keys(data.teams).filter(function (k) { return data.teams[k].length; })
-               .map(function (k) { return { name: data.teamNames[k] || k, count: data.teams[k].length }; }) };
+               .map(function (k) { return { name: data.teamNames[k] || k, count: data.teams[k].length }; }),
+             notes: riGoneNote_(data) };
   } catch (e) {
     return { ok: false, message: '役職・チームを読めませんでした: ' + (e && e.message ? e.message : e) };
   }
@@ -916,5 +946,6 @@ function riMessage_(data, res) {
   if (res.overflow.length) msg += '\nページの枠より人数が多いチーム: ' + res.overflow.join('、');
   if (res.learning) msg += '\nネットワーキング学習コーナー：担当 ' + res.learning + 'さん（その期のエデュケーションコーディネーター）';
   if (res.noPhoto.length) msg += '\n写真が見つからない方（写真の枠を外しました）: ' + res.noPhoto.join('、');
+  riGoneNote_(data).forEach(function (n) { msg += '\n⚠ ' + n; });
   return msg;
 }
