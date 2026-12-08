@@ -535,11 +535,14 @@ function riFitShape_(xml, id, lines, wEmu, hEmu) {
   if (!sz || !text) return xml;
   if (!lines) lines = Math.max(1, Math.floor((hEmu || 0) / (sz / 100 * 12700 * 1.2)));
   var avail = Math.max(1, wEmu - 2 * 91440) / 12700 * 0.95 * lines;        // 左右の余白を除いた幅（pt）× 行数
-  var need = riTextEm_(text) * sz / 100;
-  if (need <= avail) return xml;
+  // 字の幅は、会社名の改行と同じ見積もり（CB_.lineWidthPt。少し広めに見る）とも比べ、広いほうで見る
+  var need = Math.max(riTextEm_(text) * sz / 100, CB_.lineWidthPt(text, sz / 100));
+  if (need <= avail) return lines === 1 ? setNoWrapInShape_(xml, id) : xml;
   var to = Math.max(Math.floor(sz / 2 / 50) * 50, Math.floor(sz * avail / need / 50) * 50);
   seg = seg.replace(/(<a:(?:rPr|endParaRPr)\b[^>]*\ssz=")\d+(")/g, '$1' + to + '$2');
-  return xml.substring(0, r.start) + seg + xml.substring(r.end);
+  xml = xml.substring(0, r.start) + seg + xml.substring(r.end);
+  // 1行の枠で、小さくして1行に入ったときは折り返させない（PowerPoint の字の幅が見積もりと少し違っても2行にならないように）
+  return lines === 1 && need * to / sz <= avail + 1e-6 ? setNoWrapInShape_(xml, id) : xml;
 }
 
 // --- 会社名の段落（役職のメンバー紹介・新メンバー／更新メンバー・ネットワーキングリーダー・熱烈歓迎で使う）---
@@ -617,6 +620,34 @@ function riCompanyTokens_(xml, map) {
       var text = m && Object.prototype.hasOwnProperty.call(map, m[1]) ? map[m[1]] : '', pt = text ? riParaPt_(seg, p) : 0;
       if (!pt) continue;
       var lay = riCompanyTwoLines_(text, riInnerPt_(seg, s.acx), pt, pt / 2);
+      seg = seg.substring(0, ps[i].start) + riParaLines_(p, lay.lines, lay.pt, pt) + seg.substring(ps[i].end);
+    }
+    xml = xml.substring(0, r.start) + seg + xml.substring(r.end);
+  });
+  return xml;
+}
+
+// カテゴリーの差し込み口（{{プレジデントカテゴリー}}・{{プレジデントカテゴリー（）}} など）だけの段落も、PowerPoint に折らせない。
+// 元の大きさで1行に入ればそのまま。入らなければ、元の大きさの RI_CAT_ONE_MIN_ 倍までは小さくして1行に。
+// それでも入らないときだけ、自然な切れ目の2行（「（行政書士「建設業許可・／外国人ビザ」）」のように。riCompanyTwoLines_）
+var RI_CAT_ONE_MIN_ = 0.7;
+function riCategoryTokens_(xml, map) {
+  if (!/カテゴリー(?:（）|\(\))?\}\}/.test(slideText_(xml))) return xml;
+  riShapes_(xml).forEach(function (s) {
+    if (s.tag !== 'p:sp' || s.text.indexOf('カテゴリー') < 0) return;
+    var r = findShapeRange_(xml, s.id);
+    if (!r) return;
+    var seg = xml.substring(r.start, r.end), ps = findTagRanges_(seg, 'a:p');
+    for (var i = ps.length - 1; i >= 0; i--) {
+      var p = seg.substring(ps[i].start, ps[i].end), m = slideText_(p).trim().match(/^\{\{([^{}]{1,60}カテゴリー(?:（）|\(\))?)\}\}$/);
+      var text = m && Object.prototype.hasOwnProperty.call(map, m[1]) ? map[m[1]] : '', pt = text ? riParaPt_(seg, p) : 0;
+      if (!pt) continue;
+      var w = riInnerPt_(seg, s.acx), lay;
+      if (CB_.fits(text, pt, w)) lay = { lines: [text], pt: pt };
+      else {
+        var fit = Math.floor(w / CB_.lineWidthPt(text, 1) * 2) / 2;
+        lay = fit >= pt * RI_CAT_ONE_MIN_ ? { lines: [text], pt: fit } : riCompanyTwoLines_(text, w, pt, pt / 2);
+      }
       seg = seg.substring(0, ps[i].start) + riParaLines_(p, lay.lines, lay.pt, pt) + seg.substring(ps[i].end);
     }
     xml = xml.substring(0, r.start) + seg + xml.substring(r.end);
@@ -838,6 +869,7 @@ function applyRoleIntro_(parts, data, cache) {
         if (Object.prototype.hasOwnProperty.call(vals.map, tm[1] + 'の一覧')) res.filled.push({ path: path, base: tm[1] + 'の一覧', name: vals.map[tm[1] + 'の一覧'] });
       }
       xml = riCompanyTokens_(xml, vals.map);           // 会社名の差し込み口だけの段落は、決めた行で（PowerPoint に折らせない）
+      xml = riCategoryTokens_(xml, vals.map);          // カテゴリーの差し込み口だけの段落も（できるだけ1行・入らなければ自然な切れ目の2行）
       xml = replaceTokensInXml_(xml, vals.map);
       fits.forEach(function (f) { xml = riFitShape_(xml, f.id, f.lines, f.w, f.h); });
       if (data) xml = riFillPhotos_(parts, path, xml, vals.persons, cache, res);
