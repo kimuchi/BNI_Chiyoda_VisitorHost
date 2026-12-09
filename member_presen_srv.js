@@ -401,9 +401,13 @@ function mpIndividualSlide_(tplXml, tplRels, item, photo, size) {
       y: item.categoryTop || (cg ? cg.y : (item.companyTall ? MP_CATEGORY_TOP_LOW_ : MP_CATEGORY_TOP_)) });
   xml = setBodyAnchorInShape_(xml, MP_INDIVIDUAL_.category, 't');
   xml = noAutofitInShape_(xml, MP_INDIVIDUAL_.category);
+  // 画面で広げた幅で組んだときは、枠もその幅に（左右に広げて、長いカテゴリーも1行に入りやすく）
+  if (item.categoryWide && item.categoryWide.cx) xml = setShapeGeomEmu_(xml, MP_INDIVIDUAL_.category, { x: item.categoryWide.x, cx: item.categoryWide.cx });
   xml = setParagraphsInShape_(xml, MP_INDIVIDUAL_.category, item.categoryLines || ['']);
   if (item.categoryPt) xml = setFontSizeInShape_(xml, MP_INDIVIDUAL_.category, item.categoryPt);
   if (item.categoryTight) xml = setLineSpacingInShape_(xml, MP_INDIVIDUAL_.category, 85);
+  // 1行に収めたカテゴリーは、PowerPoint が折り返さないようにする
+  if (item.categoryNoWrap) xml = setNoWrapInShape_(xml, MP_INDIVIDUAL_.category);
 
   // 秒数（チャプターの設定。スタートアッププレゼンの方は長い）がテンプレートと違うときは、
   // カウントダウンごと作り直す。同じならテンプレートのまま使う（カウントダウンの無いテンプレートも、そのまま）
@@ -435,7 +439,8 @@ function mpLayoutBoxes_(map) {
   var iv = mpFindModelSlide_(map, [MP_INDIVIDUAL_.photo, MP_INDIVIDUAL_.nameBox, MP_INDIVIDUAL_.company,
                                    MP_INDIVIDUAL_.category, MP_INDIVIDUAL_.nextName, MP_INDIVIDUAL_.nextLabel]);
   if (!iv || !mpOwnLayout_(iv.xml)) return null;
-  return presenterBoxesOf_(iv.xml, MP_INDIVIDUAL_.company, MP_INDIVIDUAL_.category);
+  var szm = (xmlOf_(map, 'ppt/presentation.xml') || '').match(/<p:sldSz\s+cx="(\d+)"/);
+  return presenterBoxesOf_(iv.xml, MP_INDIVIDUAL_.company, MP_INDIVIDUAL_.category, szm ? parseInt(szm[1], 10) : 12192000);
 }
 
 // ページに入れる氏名・会社名・カテゴリーの行から、名簿の改行などを外す（画面の古い版から来たときのため）
@@ -660,16 +665,45 @@ function pcNoClip_(xml, id) {
 
 // 会社名・カテゴリーの枠（EMU）と文字の大きさ（pt）→ 画面の setLayoutBoxes() に渡す形。
 // 画面は枠の位置だけを使う（文字の大きさは、会社名44pt・カテゴリー32ptにそろえる。slides_layout.html）
-function presenterBoxesOf_(xml, companyId, categoryId) {
+// W … ページの幅（EMU）。渡したときは、【カテゴリー】を広げられる幅（categoryWide。presenterCategoryWide_）も返す
+function presenterBoxesOf_(xml, companyId, categoryId, W) {
   var co = readShapeGeomEmu_(xml, companyId), ca = readShapeGeomEmu_(xml, categoryId);
   if (!co || !ca) return null;
+  var wide = W ? presenterCategoryWide_(xml, categoryId, W) : null;
   var ptOf = function (id) {
     var r = findShapeRange_(xml, id), seg = r ? xml.substring(r.start, r.end) : '';
     var m = seg.match(/<a:rPr\b[^>]*\ssz="(\d+)"/) || seg.match(/<a:endParaRPr\b[^>]*\ssz="(\d+)"/);
     return m ? parseInt(m[1], 10) / 100 : 0;
   };
   return { companyDefault: co, categoryTop: ca.y, categoryWidth: ca.cx, companyPt: ptOf(companyId) || 44,
-           categoryPt: ptOf(categoryId) || 44 };
+           categoryPt: ptOf(categoryId) || 44, categoryWide: wide };
+}
+
+// 【カテゴリー】の枠を、左右にどこまで広げられるか（{ x, cx } EMU。広げられなければ null）。
+// 同じ高さにある図形（写真・写真の飾り・カウントダウンなど）の手前 PRESENTER_CAT_GAP_ まで、ページの端からも同じだけ離す。
+// 文字がまん中寄せの枠は、まん中の位置を変えずに左右同じだけ。左寄せの枠は、左端はそのままで右へ（5%以上広がるときだけ）
+var PRESENTER_CAT_GAP_ = 182880;                     // 0.2インチ
+function presenterCategoryWide_(xml, categoryId, W) {
+  var ca = readShapeGeomEmu_(xml, categoryId), r = findShapeRange_(xml, categoryId);
+  if (!ca || !r || !W) return null;
+  var seg = xml.substring(r.start, r.end), algn = ((seg.match(/<a:pPr\b[^>]*\salgn="(\w+)"/) || seg.match(/<a:lvl1pPr\b[^>]*\salgn="(\w+)"/) || [])[1]) || 'l';
+  var c = ca.x + ca.cx / 2, left = PRESENTER_CAT_GAP_, right = W - PRESENTER_CAT_GAP_, m;
+  var re = /<p:(sp|pic|grpSp)>[\s\S]*?<a:off\s+x="(-?\d+)"\s+y="(-?\d+)"\s*\/>\s*<a:ext\s+cx="(\d+)"\s+cy="(\d+)"/g;
+  while ((m = re.exec(xml)) !== null) {
+    if (m.index >= r.start && m.index < r.end) continue;          // カテゴリーの枠そのもの
+    var x = +m[2], y = +m[3], cx = +m[4], cy = +m[5];
+    if (y >= ca.y + ca.cy || y + cy <= ca.y) continue;            // 高さが重ならない
+    if (x < c && x + cx > c) continue;                            // カテゴリーの後ろの大きな図形（背景など）
+    if (x + cx <= c) left = Math.max(left, x + cx + PRESENTER_CAT_GAP_);
+    else right = Math.min(right, x - PRESENTER_CAT_GAP_);
+  }
+  left = Math.min(left, ca.x); right = Math.max(right, ca.x + ca.cx);   // もとの枠より狭くはしない
+  if (algn === 'ctr') {
+    var half = Math.floor(Math.min(c - left, right - c));
+    return half * 2 > ca.cx * 1.05 ? { x: Math.round(c - half), cx: half * 2 } : null;
+  }
+  if (algn === 'l' || algn === 'just' || algn === 'dist') return right - ca.x > ca.cx * 1.05 ? { x: ca.x, cx: right - ca.x } : null;
+  return null;
 }
 
 // === カウントダウンと自動送り ===

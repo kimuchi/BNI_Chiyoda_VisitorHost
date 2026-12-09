@@ -105,16 +105,32 @@ ck(inRef[0].fontPt === 44 && inRef[1].fontPt === 32, '3) リファーラル発�
 // 切り替えたあとは元に戻る
 ck(L.COMPANY_PT === 44 && L.CATEGORY_PT === 32 && L.COMPANY_DEFAULT.cy === 769441 && L.CATEGORY_TOP === 3456634, '3) 枠を元に戻さない');
 
-// ===== 4. メンバーのページの並び（memberPresenItems）：サーバーへ渡す大きさは、いつも44・32 =====
-const mctx = { rowsPerPage: 7, seconds: { weekly: 30, startup: 150 },
+const mctxBase = { rowsPerPage: 7, seconds: { weekly: 30, startup: 150 },
   blocks: [{ gkey: 'A', block: '見本の区分', count: 3 }],
   members: [{ name: '見本 一郎', company: '見本商事', title: '税理士', blockKey: 'A' },
             { name: '試験 二郎', company: '見本コンサルティング株式会社', title: '行政書士（建設業許可・外国人ビザ・相続手続き）', blockKey: 'A' },
-            { name: '架空 三郎', company: '', title: '', blockKey: 'A' }],
-  layoutBoxes: official };
+            { name: '架空 三郎', company: '', title: '', blockKey: 'A' }] };
+// 【カテゴリー】を左右に広げられる雛形（categoryWide）：広げた幅で組み、同じ幅をサーバーへ渡す。切り替えたあとは戻す
+{
+  const longT = '行政書士（建設業許可・外国人ビザ・相続手続き）';
+  const narrow = JSON.parse(J(L.withLayoutBoxes(official, () => L.layoutCategoryOneLine(longT))));
+  const wideBox = Object.assign({}, official, { categoryWide: { x: 300000, cx: 9000000 } });
+  const wide = JSON.parse(J(L.withLayoutBoxes(wideBox, () => ({ ca: L.layoutCategoryOneLine(longT), w: L.CATEGORY_W_PT, wd: L.CATEGORY_WIDE }))));
+  ck(wide.ca.fontPt > narrow.fontPt && wide.ca.oneLine && Math.abs(wide.w - 9000000 / 12700) < 1e-6 && wide.wd.cx === 9000000
+     && L.CATEGORY_WIDE === null,
+     '3) 広げた幅で組む・戻す: ' + J({ narrow: narrow.fontPt, wide: wide.ca.fontPt, w: wide.w, after: L.CATEGORY_WIDE }));
+  const its = JSON.parse(J(L.withLayoutBoxes(wideBox, () => L.memberPresenItems(Object.assign({}, mctxBase, { layoutBoxes: wideBox }), 'A', '', false))))
+    .filter((x) => x.kind === 'individual');
+  ck(its.length && its.every((x) => x.categoryWide && x.categoryWide.cx === 9000000), '3) 広げた幅をサーバーへ渡さない: ' + J(its.map((x) => x.categoryWide)));
+}
+
+// ===== 4. メンバーのページの並び（memberPresenItems）：サーバーへ渡す大きさは、いつも44・32 =====
+const mctx = Object.assign({}, mctxBase, { layoutBoxes: official });
 const items = JSON.parse(J(L.memberPresenItems(mctx, 'A', '', false))).filter((x) => x.kind === 'individual');
-ck(items.length === 3 && items.every((x) => x.companyPt === 44 && x.categoryPt === 32),
-   '4) メンバーのページへ渡す大きさ: ' + J(items.map((x) => [x.name, x.companyPt, x.categoryPt])));
+// 会社名は44pt。【カテゴリー】は入れば32pt、長いものは1行に入る大きさまで小さくして1行（折り返さない。貢献発表と同じ）
+ck(items.length === 3 && items.every((x) => x.companyPt === 44) && items[0].categoryPt === 32 && items[2].categoryPt === 32
+   && items[1].categoryPt < 32 && items[1].categoryPt >= 15 && items[1].categoryLines.length === 1 && items[1].categoryNoWrap === true,
+   '4) メンバーのページへ渡す大きさ: ' + J(items.map((x) => [x.name, x.companyPt, x.categoryPt, x.categoryLines, x.categoryNoWrap])));
 
 // ===== 5. 名簿の文字の中の改行：外してから組む（行の中に改行を残さない）=====
 const BR = ['\n', '\r\n', String.fromCharCode(0x2028), String.fromCharCode(0x0B)];

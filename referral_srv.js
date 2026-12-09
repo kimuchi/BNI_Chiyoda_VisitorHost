@@ -114,6 +114,7 @@ function rfBuildSlide_(tplXml, tplRels, item, photo, SH) {
   }
   xml = setBodyAnchorInShape_(xml, SH.category, 't');
   xml = noAutofitInShape_(xml, SH.category);
+  if (item.categoryWide && item.categoryWide.cx) xml = setShapeGeomEmu_(xml, SH.category, { x: item.categoryWide.x, cx: item.categoryWide.cx });
   xml = setParagraphsInShape_(xml, SH.category, item.categoryLines || ['']);
   if (item.categoryPt) xml = setFontSizeInShape_(xml, SH.category, item.categoryPt);
   if (item.categoryTight) xml = setLineSpacingInShape_(xml, SH.category, 85);
@@ -294,10 +295,11 @@ function rfLayoutBoxes_(parts, title) {
   // （文字の大きさは、画面でメンバーのページと同じ会社名44pt・カテゴリー32ptにそろえる）
   var r = findShapeRange_(xml, SH.company);
   if (r && SH.category && /<p:cNvPr\b[^>]*\sname="Referral Company"/.test(xml.substring(r.start, r.end))) {
-    var own = presenterBoxesOf_(xml, SH.company, SH.category);
+    var own = presenterBoxesOf_(xml, SH.company, SH.category, szm ? parseInt(szm[1], 10) : 12192000);
     if (own) { own.hasNext = !!SH.nextName; own.slides = models.length; return own; }
   }
   return { companyTall: co, categoryLow: ca ? ca.y : 0, categoryWidth: ca ? ca.cx : 0,
+           categoryWide: SH.category ? presenterCategoryWide_(xml, SH.category, szm ? parseInt(szm[1], 10) : 12192000) : null,
            hasNext: !!SH.nextName, slides: models.length };
 }
 

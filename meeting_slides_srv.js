@@ -20,7 +20,7 @@ function openMeetingSecondDialog() {
 // ファイルを差し替える（別のファイルを登録する・Drive上で更新する）と読み直す。
 function templateMemo_(kind, name, compute) {
   var file = getBigTemplateFile_(kind);
-  var stamp = file.getId() + ':' + file.getLastUpdated().getTime() + ':native1';
+  var stamp = file.getId() + ':' + file.getLastUpdated().getTime() + ':native2';
   var props = PropertiesService.getScriptProperties(), key = 'BNI_TPL_MEMO_' + name;
   try {
     var memo = JSON.parse(props.getProperty(key) || 'null');

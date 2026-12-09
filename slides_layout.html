@@ -14,6 +14,9 @@ var COMPANY_DEFAULT = { x: 4830858, y: 2849608, cx: 7461517, cy: 769441 };   // 
 var COMPANY_TALL    = { x: 5087424, y: 2776058, cx: 6893161, cy: 1446550 };  // 会社名が2行
 var CATEGORY_TOP = 3456634, CATEGORY_TOP_LOW = 4071101;                      // 【カテゴリー】の上端
 var CATEGORY_W_PT = 7311519 / 12700;                                         // カテゴリーの枠の幅
+// 【カテゴリー】の枠を左右に広げた位置と幅（{ x, cx } EMU。テンプレートから。無ければ null＝広げない）。
+// 広げた幅で組み、同じ値をサーバーへ渡して枠もその幅にする（長いカテゴリーも小さくしすぎずに1行に入る）
+var CATEGORY_WIDE = null;
 
 // 文字の大きさ（pt）。会社名44pt・カテゴリー32ptにそろえる（チャプターの決まり）。
 // 以前は1行に収まるまで1人ずつ小さくしていたため、人によって大きさがバラバラだった。
@@ -50,6 +53,8 @@ function setLayoutBoxes(box) {
   CATEGORY_TOP_LOW = box.categoryLow
     || (catTop ? catTop + (COMPANY_TALL.cy - COMPANY_DEFAULT.cy) : (COMPANY_TALL.y + COMPANY_TALL.cy - GAP_EMU));
   if (box.categoryWidth) CATEGORY_W_PT = box.categoryWidth / 12700;
+  CATEGORY_WIDE = (box.categoryWide && box.categoryWide.cx) ? box.categoryWide : null;
+  if (CATEGORY_WIDE) CATEGORY_W_PT = CATEGORY_WIDE.cx / 12700;
 }
 // 小さくしていく下限（元ツールの 44pt → 28pt・20pt と同じ割合）
 function minPtOf(base){ return Math.round(base * MIN_PT / BASE_PT); }
@@ -202,20 +207,20 @@ function layoutCategoryOneLine(rawTitle){
 // 1つの画面でメンバープレゼン（既定の枠）とリファーラル発表（別の枠）の両方を
 // 組むことがあるので、切り替えたら必ず元に戻す。
 var LAYOUT_DEFAULTS_ = { cd: COMPANY_DEFAULT, ct: COMPANY_TALL, top: CATEGORY_TOP,
-                         low: CATEGORY_TOP_LOW, w: CATEGORY_W_PT, cp: COMPANY_PT, ap: CATEGORY_PT };
+                         low: CATEGORY_TOP_LOW, w: CATEGORY_W_PT, cp: COMPANY_PT, ap: CATEGORY_PT, wd: null };
 function withLayoutBoxes(box, fn){
   var saved = { cd: COMPANY_DEFAULT, ct: COMPANY_TALL, top: CATEGORY_TOP, low: CATEGORY_TOP_LOW, w: CATEGORY_W_PT,
-                cp: COMPANY_PT, ap: CATEGORY_PT };
+                cp: COMPANY_PT, ap: CATEGORY_PT, wd: CATEGORY_WIDE };
   try{
     COMPANY_DEFAULT = LAYOUT_DEFAULTS_.cd; COMPANY_TALL = LAYOUT_DEFAULTS_.ct;
     CATEGORY_TOP = LAYOUT_DEFAULTS_.top; CATEGORY_TOP_LOW = LAYOUT_DEFAULTS_.low; CATEGORY_W_PT = LAYOUT_DEFAULTS_.w;
-    COMPANY_PT = LAYOUT_DEFAULTS_.cp; CATEGORY_PT = LAYOUT_DEFAULTS_.ap;
+    COMPANY_PT = LAYOUT_DEFAULTS_.cp; CATEGORY_PT = LAYOUT_DEFAULTS_.ap; CATEGORY_WIDE = LAYOUT_DEFAULTS_.wd;
     if (box) setLayoutBoxes(box);
     return fn();
   } finally {
     COMPANY_DEFAULT = saved.cd; COMPANY_TALL = saved.ct;
     CATEGORY_TOP = saved.top; CATEGORY_TOP_LOW = saved.low; CATEGORY_W_PT = saved.w;
-    COMPANY_PT = saved.cp; CATEGORY_PT = saved.ap;
+    COMPANY_PT = saved.cp; CATEGORY_PT = saved.ap; CATEGORY_WIDE = saved.wd;
   }
 }
 
@@ -269,7 +274,8 @@ function memberPresenItems(mctx, startKey, longName, auto, skip){
             return { title:normParens(oneLine(m.title)), name:oneLine(m.name) }; }) });
       }
       list.forEach(function(m,i){
-        var co=layoutCompany(m.company||''), ca=layoutCategory(m.title||'');
+        // カテゴリーはできるだけ1行に（1行に入る大きさまで小さくし、折り返さない。貢献発表と同じ）
+        var co=layoutCompany(m.company||''), ca=layoutCategoryOneLine(m.title||'');
         var isLong=(!!longName && m.name===longName);
         items.push({ kind:'individual', photoName:m.name, name:m.name,
           // カウントダウンの秒数（テンプレートと同じ秒数なら、サーバーは作り直さない）。
@@ -277,7 +283,7 @@ function memberPresenItems(mctx, startKey, longName, auto, skip){
           countdownSec:(isLong?S.startup:S.weekly), auto:!!auto,
           companyLines:co.lines, companyPt:co.fontPt, companyGeom:co.geom, categoryTop:co.categoryTop,
           companyTall:(co.geom!==COMPANY_DEFAULT),
-          categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight,
+          categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight, categoryNoWrap:!!ca.oneLine, categoryWide:CATEGORY_WIDE,
           nextName:(list[i+1]?list[i+1].name:'') });
       });
     });

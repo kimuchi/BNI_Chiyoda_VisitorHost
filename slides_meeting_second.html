@@ -519,7 +519,7 @@
        // auto:false … カウントダウンはクリックで始まり、次のページへもクリックで進む
        return { name:m.name, photoName:m.name, seconds:sec, auto:false,
          companyLines:co.lines, companyPt:co.fontPt, companyGeom:co.geom, categoryTop:co.categoryTop,
-         categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight, categoryNoWrap:!!ca.oneLine,
+         categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight, categoryNoWrap:!!ca.oneLine, categoryWide:CATEGORY_WIDE,
          nextName:(list[i+1]?list[i+1].name:'') };
      });
    });
