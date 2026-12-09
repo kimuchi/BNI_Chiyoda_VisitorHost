@@ -480,7 +480,7 @@
        var co=layoutCompany(p.company||''), ca=layoutCategoryChapter(p.category, p.chapter);   // カテゴリーとチャプター名は別の行
        return { kind:'individual', photoName:p.name, name:p.name, countdownSec:S.weekly, auto:!!auto,
          companyLines:co.lines, companyPt:co.fontPt, companyGeom:co.geom, categoryTop:co.categoryTop,
-         companyTall:(co.geom!==COMPANY_DEFAULT), categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight,
+         companyTall:(co.geom!==COMPANY_DEFAULT), categoryLines:ca.lines, categoryPt:ca.fontPt, categoryTight:ca.tight, categoryWide:CATEGORY_WIDE,
          nextName:(ps[i+1]?ps[i+1].name:'') };
      });
    });

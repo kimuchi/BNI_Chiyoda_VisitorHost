@@ -193,6 +193,33 @@ const lastShapeId = (xml) => { const ids = [...xml.replace(/<p:timing>[\s\S]*$/,
   ck(g.y + g.cy <= 4800000 - 25400, '6) riShapes_ が無いと、帯の下端を見ない: ' + J(g));
 }
 
+// 7) 【カテゴリー】を左右に広げられる幅（presenterCategoryWide_）：同じ高さの写真・カウントダウンの手前まで、まん中はそのまま
+{
+  const W = 12192000, GAP = 182880;
+  const sp = (id, x, y, cx, cy, text, algn) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="s${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></p:spPr>`
+    + `<p:txBody><a:bodyPr/><a:lstStyle/><a:p>${algn ? `<a:pPr algn="${algn}"/>` : ''}<a:r><a:rPr lang="ja-JP" sz="3200"/><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const pic = (id, x, y, cx, cy) => `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="写真"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill/><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></p:spPr></p:pic>`;
+  const sld = (body) => '<p:sld><p:cSld><p:spTree>' + body + '</p:spTree></p:cSld></p:sld>';
+  const bg = sp(1, 0, 0, W, 6858000, '');                           // 背景（カテゴリーの後ろの大きな図形）は見ない
+  // まん中寄せ：左は写真（右端 4,000,000）、右はページの端
+  let x = sld(bg + pic(2, 500000, 1000000, 3500000, 4000000) + sp(6, 5000000, 3400000, 6000000, 600000, '【見本】', 'ctr'));
+  let w = F.presenterCategoryWide_(x, 6, W);
+  const c = 5000000 + 3000000, half = Math.min(c - (4000000 + GAP), (W - GAP) - c);
+  ck(w && w.cx === Math.floor(half) * 2 && Math.abs(w.x + w.cx / 2 - c) <= 1 && w.x >= 4000000 + GAP, '7) まん中寄せの枠の広げ方: ' + J(w));
+  // 右に同じ高さのカウントダウンがあれば、その手前まで
+  x = sld(bg + pic(2, 500000, 1000000, 3500000, 4000000) + sp(6, 5000000, 3400000, 6000000, 600000, '【見本】', 'ctr') + sp(9, 11300000, 3300000, 700000, 800000, '30'));
+  w = F.presenterCategoryWide_(x, 6, W);
+  ck(!w || w.x + w.cx <= 11300000 - GAP, '7) カウントダウンに重なる: ' + J(w));
+  // 左寄せ：左端はそのまま、右へ
+  x = sld(bg + pic(2, 500000, 1000000, 3500000, 4000000) + sp(6, 5000000, 3400000, 5000000, 600000, '【見本】'));
+  w = F.presenterCategoryWide_(x, 6, W);
+  ck(w && w.x === 5000000 && w.x + w.cx === W - GAP, '7) 左寄せの枠の広げ方: ' + J(w));
+  // 右寄せ・広げる余地が無いときは広げない
+  ck(F.presenterCategoryWide_(sld(sp(6, 5000000, 3400000, 5000000, 600000, '【見本】', 'r')), 6, W) === null, '7) 右寄せの枠を広げた');
+  ck(F.presenterCategoryWide_(sld(pic(2, 0, 3000000, 4800000, 2000000) + sp(6, 5000000, 3400000, 7000000, 600000, '【見本】', 'ctr')), 6, W) === null,
+     '7) 余地が無いのに広げた');
+}
+
 if (fails.length) {
   console.log('NG ' + fails.length + '件 / ' + checks + '件の検査');
   fails.forEach((f) => console.log('  - ' + f));
