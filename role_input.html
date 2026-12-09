@@ -1408,9 +1408,20 @@
  // mpCount … パネルの数（1か2）。mpPeople … パネルごとの方（kind:'director' ならディレクター）
  // mpGuestPhotos … ディレクターの写真（getWeeklyGuestPhotos の { 氏名: dataURL }。null はまだ読んでいない）
  var mpCount=2, mpPeople=[], mpGuestPhotos=null, mpGuestBusy=false;
- // 「協業したい人」→ ご紹介して欲しいカテゴリー（「・」「、」などで分ける。4つ以上は3つ目にまとめる）
+ // 「協業したい人」→ ご紹介して欲しいカテゴリー（「・」「、」などで分ける。4つ以上は3つ目にまとめる）。
+ // かっこの中の区切りでは分けない（「弁護士・不動産（売買・賃貸）」→「弁護士」「不動産（売買・賃貸）」。
+ // 以前は「不動産（売買」「賃貸）」に分かれていた）
  function mpCats(collab){
-   var a=String(collab||'').split(/[・、,，\/／\n]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s; });
+   var s=String(collab||''), a=[], cur='', depth=0, OPEN='（(「『【［[〔', CLOSE='）)」』】］]〕';
+   for(var i=0;i<s.length;i++){
+     var c=s.charAt(i);
+     if(OPEN.indexOf(c)>=0) depth++;
+     else if(CLOSE.indexOf(c)>=0 && depth>0) depth--;
+     if(depth===0 && /[・、,，\/／\n]/.test(c)){ a.push(cur); cur=''; continue; }
+     cur+=c;
+   }
+   a.push(cur);
+   a=a.map(function(x){ return x.trim(); }).filter(function(x){ return x; });
    return a.length>3 ? [a[0], a[1], a.slice(2).join('・')] : a;
  }
  function mpIsDir(i){ return !!(mpPeople[i] && mpPeople[i].kind==='director'); }
