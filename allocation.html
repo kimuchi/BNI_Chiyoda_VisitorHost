@@ -46,6 +46,9 @@
     .chip { padding: 4px 8px; background: #e0e0e0; border-radius: 12px; font-size: 12px; cursor: grab; user-select: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #bbb;}
     .chip.used-room { background: #f9f9f9; color: #aaa; border: 1px dashed #ccc; } 
     .chip.is-host { border-left: 4px solid #f39c12; } 
+    .chip.is-extra { background: #f3e5f5; border: 1px solid #ab47bc; }
+    .chip.is-extra.used-room { background: #faf5fb; color: #aaa; border: 1px dashed #d1a3da; }
+    .chip .kind { font-size: 10px; color: #8e24aa; }
     .chip-facil { background: #fff2cc; border: 1px solid #d6b656; font-weight: bold; cursor: grab; }
     .chip-room { background: #e6f2ff; border: 1px solid #66b2ff; font-weight: bold; cursor: grab; }
     .chip-orien { background: #d9ead3; border: 1px solid #93c47d; font-weight: bold; cursor: grab; }
@@ -118,6 +121,19 @@
     <div class="pool-area">
       <h3>メンバー待機リスト（招待者以外） <span style="font-size:11px; font-weight:normal; color:#f39c12;">※左端にオレンジ色の線がある人は「ビジターホスト」です。数字は優先順位です。</span></h3>
       <div class="pool-grid" id="memberPool"></div>
+    </div>
+
+    <!-- メンバー以外の方（アンバサダー・ディレクター・スーパーサポーター・ここで足した方）。手で割り振る（AIの提案では使わない） -->
+    <div class="pool-area">
+      <h3>メンバー以外の方（アンバサダー・ディレクター・スーパーサポーターなど）
+        <span style="font-size:11px; font-weight:normal; color:#8e24aa;">※ドラッグして、ファシリテーター・ルームメンバー・オリエンテーションに入れられます（AIの提案では使いません。入れたところはそのまま残します）。</span></h3>
+      <div class="pool-grid" id="extraPool"></div>
+      <div style="margin-top:10px; font-size:12px;">
+        お名前 <input type="text" id="exName" style="width:140px; padding:3px;" placeholder="例：見本 太郎">
+        肩書き <input type="text" id="exKind" style="width:140px; padding:3px;" placeholder="例：アンバサダー">
+        <button type="button" onclick="addExtraPerson()" style="padding:4px 10px;">＋ 足す</button>
+        <span style="color:#888;">アンバサダー・ディレクターは前半のテンプレートのページから、スーパーサポーターは ⚙️ 設定 ＞ スーパーサポーター の登録から出ます。ほかの方はここで足してください。</span>
+      </div>
     </div>
 
     <button class="btn-success" onclick="generateSheet()">この内容でシートとPDFを作成する</button>
@@ -275,8 +291,8 @@
       document.getElementById('statAvg').innerText = roomCount > 0 ? (totalPeopleInRooms / roomCount).toFixed(1) : "0.0";
       
       var inRoomIds = getInRoomIds();
-      // プールの中にいる人で、ルームに入っていない人を厳密にカウント
-      var unassignedCount = state.pool.filter(m => !inRoomIds.includes(String(m.no))).length;
+      // プールの中にいる人で、ルームに入っていない人を厳密にカウント（メンバー以外の方は数えない）
+      var unassignedCount = state.pool.filter(m => !m.extra && !inRoomIds.includes(String(m.no))).length;
       document.getElementById('statPool').innerText = unassignedCount;
     }
 
@@ -467,9 +483,22 @@
         tbody.appendChild(detailTr);
       }
 
-      var poolDiv = document.getElementById('memberPool');
-      poolDiv.innerHTML = '';
-      state.pool.forEach(m => {
+      var poolDiv = document.getElementById('memberPool'), extraDiv = document.getElementById('extraPool');
+      poolDiv.innerHTML = ''; extraDiv.innerHTML = '';
+      var usedAnywhere = usedAnywhereIds();
+      state.pool.filter(m => m.extra).forEach(m => {
+        var mNoStr = String(m.no), isUsed = usedRoomMembers.includes(mNoStr);
+        var div = document.createElement('div');
+        div.className = 'chip is-extra' + (isUsed ? ' used-room' : '');
+        div.innerHTML = esc(m.name) + (m.kind ? ' <span class="kind">（' + esc(m.kind) + '）</span>' : '')
+          + (m.manual && !usedAnywhere[mNoStr] ? ` <span class="del-btn" title="一覧から外す" onclick="removeExtraPerson('${esc(mNoStr)}')">×</span>` : '');
+        if (m.title) div.title = m.title;
+        div.setAttribute('draggable', 'true');
+        div.setAttribute('ondragstart', `dragStart(event, '${esc(mNoStr)}')`);
+        extraDiv.appendChild(div);
+      });
+      if (!extraDiv.innerHTML) extraDiv.innerHTML = '<span style="font-size:12px; color:#888;">いまはいません。下の欄から足せます。</span>';
+      state.pool.filter(m => !m.extra).forEach(m => {
         var mNoStr = String(m.no);
         var isUsed = usedRoomMembers.includes(mNoStr);
         var isHost = state.hosts.map(String).includes(mNoStr); 
@@ -485,6 +514,34 @@
         }
         poolDiv.appendChild(div);
       });
+    }
+
+    // ファシリ・ルーム・オリエンのどこかに入っている方の番号
+    function usedAnywhereIds() {
+      var used = {};
+      Object.keys(state.facilAlloc || {}).forEach(v => { if (state.facilAlloc[v]) used[String(state.facilAlloc[v])] = true; });
+      [state.roomAlloc || {}, state.orienAlloc || {}].forEach(a => Object.keys(a).forEach(v => (a[v] || []).forEach(id => { used[String(id)] = true; })));
+      return used;
+    }
+    // メンバー以外の方を足す（番号は X1, X2, …。お名前が名簿・一覧にもういる方は足さない）
+    function addExtraPerson() {
+      var nameEl = document.getElementById('exName'), kindEl = document.getElementById('exKind');
+      var name = String(nameEl.value || '').trim(), kind = String(kindEl.value || '').trim();
+      if (!name) return alert('お名前を入れてください。');
+      var key = name.replace(/[\s\u3000]+/g, '');
+      var had = state.pool.filter(m => String(m.name || '').replace(/[\s\u3000]+/g, '') === key)[0];
+      if (had) return alert('「' + had.name + '」さんは、もう一覧にいます' + (had.extra ? '（メンバー以外の方）。' : '（メンバー待機リスト）。'));
+      var n = 0;
+      state.pool.forEach(m => { var k = String(m.no).match(/^X(\d+)$/); if (k) n = Math.max(n, parseInt(k[1], 10)); });
+      state.pool.push({ no: 'X' + (n + 1), name: name, extra: true, manual: true, kind: kind || 'ゲスト', title: '', company: '' });
+      nameEl.value = ''; kindEl.value = '';
+      render();
+    }
+    // 足した方を一覧から外す（どこにも入っていない方だけ）
+    function removeExtraPerson(id) {
+      if (usedAnywhereIds()[String(id)]) return alert('割り振りに入っているので外せません。先に割り振りから外してください。');
+      state.pool = state.pool.filter(m => String(m.no) !== String(id));
+      render();
     }
 
     function toggleDetail(visitorNo) {
