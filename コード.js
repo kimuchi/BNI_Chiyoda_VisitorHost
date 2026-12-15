@@ -2,7 +2,7 @@
 
 // 反映されたか確かめるための版。変更したら日付を更新する。
 // clasp push / デプロイが効いているかは、これを画面で見れば分かる。
-var SYSTEM_VERSION_ = '2026-12-09b';
+var SYSTEM_VERSION_ = '2026-12-15a';
 
 function getSystemVersion() { return SYSTEM_VERSION_; }
 
@@ -2003,6 +2003,27 @@ function getAllocationData(meetingDateVal) {
   for(var i = 0; i < membersList.length; i++) {
      if(!inviters[normalizeSpace(membersList[i].name)]) pool.push(membersList[i]);
   }
+  // メンバー以外の方（アンバサダー・ディレクター・スーパーサポーター・画面で足した方）も、待機リストに入れる（手で割り振る。AIは使わない）。
+  // 番号は「X1」から。割り振り表に書いてある、名簿に居ない方も、読み直したときにここへ入る（画面で足した方が消えないように）
+  var rosterNames = {};
+  membersList.forEach(function (m) { rosterNames[normalizeSpace(m.name)] = true; });
+  var extraNo = 0;
+  var addExtra = function (name, kind, o) {
+    var nm = String(name == null ? '' : name).trim(), k = normalizeSpace(nm);
+    if (!k || rosterNames[k]) return null;
+    var had = pool.filter(function (x) { return x.extra && normalizeSpace(x.name) === k; })[0];
+    if (had) return had;
+    // manual … 画面で足した方（割り振り表から読み戻した方）。どこにも入っていなければ、画面の × で一覧から外せる
+    var p = { no: 'X' + (++extraNo), name: nm, extra: true, kind: kind || 'ゲスト', manual: !kind, title: (o && o.title) || '', company: (o && o.company) || '' };
+    pool.push(p);
+    return p;
+  };
+  allocationExtraPeople_().forEach(function (x) { addExtra(x.name, x.kind, x); });
+  // 割り振り表のお名前 → 待機リストの方（名簿の方。名簿に居ない方は、メンバー以外の方として足す。招待者など名簿の方は足さない）
+  var personOf = function (name) {
+    var k = normalizeSpace(name);
+    return pool.filter(function (x) { return normalizeSpace(x.name) === k; })[0] || addExtra(name, '');
+  };
 
   var facilAlloc = {}, orienAlloc = {}, roomAlloc = {}, connectReq = {}, mergedWith = {}, stars = {}, starNone = {}, starsFromCsv = {};
   var allocSheet = ss.getSheetByName(allocSheetName);
@@ -2063,7 +2084,7 @@ function getAllocationData(meetingDateVal) {
                  var targetV = mergeTarget(normalizeSpace(String(fName).replace("【合同】", "").replace("と同室", "")));
                  if(targetV && String(targetV.no) !== vNo) mergedWith[vNo] = String(targetV.no);
              } else if(fName) { 
-                 var fm = pool.filter(function(x){ return normalizeSpace(x.name) === normalizeSpace(fName); })[0]; 
+                 var fm = personOf(fName); 
                  if(fm) facilAlloc[vNo] = String(fm.no); 
              }
              
@@ -2075,7 +2096,7 @@ function getAllocationData(meetingDateVal) {
                      for(var j=0; j<rNames.length; j++) { 
                        var rmName = normalizeSpace(rNames[j]);
                        if(!rmName || rmName === "（同上）") continue;
-                       var rm = pool.filter(function(x){ return normalizeSpace(x.name) === rmName; })[0]; 
+                       var rm = personOf(rNames[j]); 
                        if(rm) roomAlloc[vNo].push(String(rm.no)); 
                      }
                  }
@@ -2093,7 +2114,7 @@ function getAllocationData(meetingDateVal) {
                  for(var j=0; j<oNames.length; j++) {
                    var omName = normalizeSpace(oNames[j]);
                    if(!omName) continue;
-                   var om = pool.filter(function(x){ return normalizeSpace(x.name) === omName; })[0];
+                   var om = personOf(oNames[j]);
                    if(om) orienAlloc[vNo].push(String(om.no));
                  }
              }
@@ -2112,6 +2133,25 @@ function getAllocationData(meetingDateVal) {
     if (n > 0 && !stars[no] && !starNone[no]) { stars[no] = n; starsFromCsv[no] = true; }
   });
   return { visitors: visitors, pool: pool, facilAlloc: facilAlloc, orienAlloc: orienAlloc, roomAlloc: roomAlloc, connectReq: connectReq, hosts: getVisitorHosts(), mergedWith: mergedWith, priorities: getMemberPriorities(), stars: stars, starsFromCsv: starsFromCsv };
+}
+
+// 割り振り表で手で割り振れる、メンバー以外の方：前半テンプレートのアンバサダー・ディレクター（ウィークリープレゼンのページ）と、
+// 登録したスーパーサポーター（他チャプターの方）。[{ name, kind, title, company }]。読めなければ、ある分だけ
+function allocationExtraPeople_() {
+  var out = [];
+  try {
+    var g = typeof getWeeklyGuests === 'function' ? getWeeklyGuests() : null;
+    ((g && g.ok && g.guests) || []).forEach(function (x) {
+      var role = String(x.role || ''), kind = /ディレクター/.test(role) ? 'ディレクター' : /アンバサダー/.test(role) ? 'アンバサダー' : 'アンバサダー・ディレクター';
+      out.push({ name: x.name, kind: kind, title: role, company: x.company || '' });
+    });
+  } catch (e) { console.warn('[ALLOC] アンバサダー・ディレクターを読めませんでした: ' + (e && e.message ? e.message : e)); }
+  try {
+    (typeof superSupporters_ === 'function' ? superSupporters_() : []).forEach(function (x) {
+      out.push({ name: x.name, kind: 'スーパーサポーター', title: [x.category || '', x.chapter || ''].filter(Boolean).join('・'), company: x.company || '' });
+    });
+  } catch (e) { console.warn('[ALLOC] スーパーサポーターを読めませんでした: ' + (e && e.message ? e.message : e)); }
+  return out;
 }
 
 // 割り振り表のシートの列の数（No.・お名前・カテゴリー・入会確度・招待者・つなげたいメンバー・ファシリテーター・ルームメンバー・オリエンテーション）
@@ -2214,6 +2254,19 @@ function saveAllocationSheet(meetingDateVal, displayVal, visitors, pool, facilAl
     if (roles.length > 0) {
       allMemberRoles.push(pad([m.no, m.name, roles.join("\n")]));
     }
+  });
+
+  // メンバー以外の方（アンバサダー・スーパーサポーターなど）で割り振った方も、担当表に入れる（番号の欄は種類）
+  (pool || []).forEach(function (m) {
+    if (!m || !m.extra) return;
+    var roles = [], mNoStr = String(m.no);
+    visitors.forEach(function (v) {
+      var primaryNo = mergedWith[v.no] ? mergedWith[v.no] : v.no;
+      if (String(facilAlloc[primaryNo]) === mNoStr) roles.push(v.name + " 様 (ファシリ)");
+      if (roomAlloc[primaryNo] && roomAlloc[primaryNo].map(String).indexOf(mNoStr) !== -1) roles.push(v.name + " 様 (ルーム)");
+      if (orienAlloc[v.no] && orienAlloc[v.no].map(String).indexOf(mNoStr) !== -1) roles.push(v.name + " 様 (オリエン)");
+    });
+    if (roles.length > 0) allMemberRoles.push(pad([m.kind || 'ゲスト', m.name, roles.join("\n")]));
   });
 
   outputData.push(pad(["【メンバー別 ルーム・オリエン担当表】"]));
@@ -2401,8 +2454,9 @@ function callGeminiAutoAllocation(currentState, maxRoomSize) {
 
   var memberPriorities = getMemberPriorities();
   // 待機リストに居ない方（今週の招待者・代理を出して欠席の方・名簿に居ない方）は、ファシリ・オリエンにしない
-  var poolNos = {};
-  (currentState.pool || []).forEach(function (m) { poolNos[String(m.no)] = true; });
+  // メンバー以外の方（アンバサダー・スーパーサポーターなど。番号が X…）は AI に割り振らせない（手で入れたところはそのまま残す）
+  var poolNos = {}, extraNos = {};
+  (currentState.pool || []).forEach(function (m) { if (m && m.extra) extraNos[String(m.no)] = true; else poolNos[String(m.no)] = true; });
   var availableHosts = currentState.hosts.map(String).filter(function(h) { return poolNos[h] && !usedInRooms.has(h); });
   availableHosts.sort(function(a, b) {
     var pA = memberPriorities[a] !== undefined ? memberPriorities[a] : Infinity;
@@ -2444,12 +2498,18 @@ function callGeminiAutoAllocation(currentState, maxRoomSize) {
     }
   });
 
+  var keepExtras = {};
+  Object.keys(currentState.roomAlloc || {}).forEach(function (vNo) {
+    var xs = (currentState.roomAlloc[vNo] || []).map(String).filter(function (id) { return extraNos[id]; });
+    if (xs.length) keepExtras[vNo] = xs;
+  });
   currentState.roomAlloc = {};
+  Object.keys(keepExtras).forEach(function (vNo) { currentState.roomAlloc[vNo] = keepExtras[vNo].slice(); });
 
   // 待機メンバーの情報は、メンバー名簿（メンバーブックと同じ中身）から文字のまま渡す。
   // 以前はメンバーブックのPDFをGeminiに読ませていたが、名簿の文字なら読み違いが無く、いつも最新で、送る量も小さい。
   // 名簿に一言・紹介・協業がまったく入っていない（メンバーブックの内容を名簿で持っていない）ときだけ、これまでどおりPDFも渡す
-  var profiles = allocationMemberProfiles_(currentState.pool || []);
+  var profiles = allocationMemberProfiles_((currentState.pool || []).filter(function (m) { return !(m && m.extra); }));
   var docParts = [], usedPdf = false;
   if (!profiles.some(function (x) { return x['一言'] || x['紹介してほしい人'] || x['協業したい人']; })) {
     var memberBookId = memberBookTargetId_();

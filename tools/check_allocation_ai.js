@@ -207,6 +207,22 @@ const ANSWER = J({ allocations: [{ visitorNo: 'V01', room: ['03', '04'] }, { vis
   ck(J(prof[0]) === J({ no: '99', name: '見本 名簿外' }) && prof[1]['カテゴリー'] === 'リフォーム', '名簿に居ない方・全角の空白: ' + J(prof));
 }
 
+// 5. メンバー以外の方（アンバサダー・スーパーサポーターなど。番号 X…）：AIには渡さず、AIが返しても使わない。手で入れたルームはそのまま
+{
+  const ans = J({ allocations: [{ visitorNo: 'V01', room: ['X1', '03'] }, { visitorNo: 'V02', room: ['05'] }] });
+  const { box, fetches } = makeServer(ROSTER, ans);
+  const st = state();
+  st.pool.push({ no: 'X1', name: '見本 大使', extra: true, kind: 'アンバサダー' }, { no: 'X2', name: '見本 支援', extra: true, kind: 'スーパーサポーター' });
+  st.roomAlloc = { V02: ['X2', '04'] };
+  st.hosts = ['01', '02', 'X1'];
+  const res = box.callGeminiAutoAllocation(st, 5);
+  const sent = fetches[0].payload.contents[0].parts[0].text;
+  ck(!/見本 大使|見本 支援/.test(sent), '5) メンバー以外の方をAIに渡した');
+  ck(!(res.roomAlloc.V01 || []).includes('X1') && (res.roomAlloc.V01 || []).includes('03'), '5) AIが返したメンバー以外の方を使った: ' + J(res.roomAlloc));
+  ck(J(res.roomAlloc.V02) === J(['X2', '05']), '5) 手で入れたメンバー以外の方が消えた（AIの返事は足す）: ' + J(res.roomAlloc.V02));
+  ck(!Object.values(res.facilAlloc).includes('X1'), '5) メンバー以外の方をファシリテーターにした: ' + J(res.facilAlloc));
+}
+
 console.log(`割り振り表のAI: 検査 ${checks} 件`);
 if (fails.length) {
   console.log(`NG: ${fails.length} 件`);

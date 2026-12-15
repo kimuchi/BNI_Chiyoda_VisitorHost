@@ -146,6 +146,31 @@ env.addFile('A30', new env.FakeBlob('%PDF-1.4\n9/30 の割り振り表（共有�
     await p2.page.hover('#visitorTableBody');
     ck(await p2.page.evaluate(() => window.__xss || 0) === 0, '2) URLの「"」で属性を抜け出した');
     ck(dialogs.length === 0 && p2.dialogs.length === 0, '画面に思わぬ知らせが出た: ' + dialogs.concat(p2.dialogs).join(' / '));
+
+    // メンバー以外の方（スーパーサポーター・画面で足した方）：別の一覧に出る（未配置メンバーの数に入れない）。足す・外す。
+    // ドラッグしてルームに入れ、シートに書くと、読み込み直しても戻る
+    const nPool = await p2.page.evaluate(() => document.getElementById('statPool').innerText);
+    await p2.page.fill('#exName', '手入 大使');
+    await p2.page.fill('#exKind', 'アンバサダー');
+    await p2.page.click('button:has-text("＋ 足す")');
+    const ex1 = await p2.page.evaluate(() => ({ chips: Array.from(document.querySelectorAll('#extraPool .chip')).map((c) => c.textContent),
+      pool: document.getElementById('statPool').innerText, memberChips: Array.from(document.querySelectorAll('#memberPool .chip')).map((c) => c.textContent) }));
+    ck(ex1.chips.length === 1 && /手入 大使\s*（アンバサダー）/.test(ex1.chips[0]) && ex1.pool === nPool && !ex1.memberChips.some((t) => /手入/.test(t)),
+       '5) 足したメンバー以外の方の出方: ' + JSON.stringify(ex1));
+    await p2.page.fill('#exName', '手入大使');
+    await p2.page.click('button:has-text("＋ 足す")');
+    ck(p2.dialogs.some((d) => /もう一覧にいます/.test(d)) && await p2.page.evaluate(() => document.querySelectorAll('#extraPool .chip').length) === 1, '5) 同じお名前の方を2回足した');
+    await p2.page.dragAndDrop('#extraPool .chip', '#visitorTableBody tr:first-child td:nth-child(8) .dropzone');
+    ck(await p2.page.evaluate(() => /手入 大使/.test(document.querySelector('#visitorTableBody tr:first-child td:nth-child(8)').textContent)
+       && !document.querySelector('#extraPool .chip .del-btn')), '5) ルームに入れられない・入れた方を外す×が出ている');
+    await p2.page.click('button:has-text("この内容でシートとPDFを作成する")');
+    await p2.page.waitForFunction(() => /作成完了/.test(document.getElementById('loading').textContent), null, { timeout: 10000 });
+    ck(/手入 大使/.test(String((env.values('20260930割り振り表').find((r) => r[0] === 'V01') || [])[7])), '5) 足した方が割り振り表に入らない');
+    await p2.page.click('button:has-text("データを読み込む")');
+    await p2.page.waitForFunction(() => document.getElementById('workspace').style.display === 'flex', null, { timeout: 10000 });
+    await p2.page.waitForTimeout(300);
+    ck(await p2.page.evaluate(() => /手入 大使/.test(document.querySelector('#visitorTableBody tr:first-child td:nth-child(8)').textContent)
+       && document.querySelectorAll('#extraPool .chip').length === 1), '5) 読み込み直すと、足したメンバー以外の方が消えた');
     await p2.page.close();
   } finally {
     await browser.close();

@@ -461,6 +461,30 @@ step('割り振り表', () => {
   const orienSheet = env.values('20260930オリエン'), openNet = env.values('20260930オープンネット');
   ck(orienSheet && orienSheet.some((r) => String(r[1]).includes('見本 太郎') && String(r[2]).includes('空想 七海')), '7) オリエンの表が違う');
   ck(openNet && openNet.some((r) => String(r[1]).includes('例示 次郎') && r[3] === '模擬 六助'), '7) オープンネットの表が違う');
+
+  // メンバー以外の方（スーパーサポーター・画面で足した方）：待機リストの「メンバー以外の方」に入り（番号 X…）、手で割り振れる。
+  // 割り振り表・担当表に書き、読み込み直しても戻る（画面で足した方も、割り振り表に書いてあれば戻る）。名簿の方（招待者）は足さない
+  env.props.BNI_SUPER_SUPPORTERS = JSON.stringify([{ name: '他所 支援子', chapter: '見本チャプター', category: '行政書士' }]);
+  const ex = srv.getAllocationData('2026/09/30');
+  const sup = ex.pool.find((m) => m.extra && m.name === '他所 支援子');
+  ck(sup && /^X\d+$/.test(sup.no) && sup.kind === 'スーパーサポーター' && !sup.manual && ex.pool.filter((m) => !m.extra).map((m) => m.no).join(',') === '5,6,7,8',
+     '7) スーパーサポーターが待機リストに入らない: ' + JSON.stringify(ex.pool));
+  const pool2 = ex.pool.concat([{ no: 'X9', name: '手入 大使', extra: true, manual: true, kind: 'アンバサダー' }]);
+  srv.saveAllocationSheet('2026/09/30', cand.display, ex.visitors, pool2, { V01: '5', V03: 'X9' }, { V01: ['7', sup.no] }, { V01: ['6', sup.no], V03: ['7'] }, conn, {});
+  const xv = env.values('20260930割り振り表'), xRow = (no) => xv.find((r) => r[0] === no) || [];
+  ck(xRow('V03')[6] === '手入 大使' && /他所 支援子/.test(xRow('V01')[7]) && /他所 支援子/.test(xRow('V01')[8]),
+     '7) メンバー以外の方が割り振り表に入らない: ' + JSON.stringify([xRow('V01').slice(6), xRow('V03').slice(6)]));
+  ck(xv.some((r) => r[0] === 'スーパーサポーター' && r[1] === '他所 支援子' && /見本 ?太郎 様 \(ルーム\)/.test(r[2]) && /\(オリエン\)/.test(r[2]))
+     && xv.some((r) => r[0] === 'ゲスト' || r[0] === 'アンバサダー'),
+     '7) 担当表にメンバー以外の方が無い: ' + JSON.stringify(xv.filter((r) => /支援子|大使/.test(r[1]))));
+  const xo = JSON.stringify(env.values('20260930オリエン')), xn = JSON.stringify(env.values('20260930オープンネット'));
+  ck(xo.includes('他所 支援子') && xn.includes('他所 支援子') && xn.includes('手入 大使'), '7) オリエン・オープンネットの表にメンバー以外の方が無い: ' + xo.slice(0, 300) + ' / ' + xn.slice(0, 300));
+  const xb = srv.getAllocationData('2026/09/30'), idOf = (n) => (xb.pool.find((m) => m.name === n) || {}).no;
+  ck(xb.facilAlloc.V03 === idOf('手入 大使') && xb.roomAlloc.V01.includes(idOf('他所 支援子')) && xb.orienAlloc.V01.includes(idOf('他所 支援子'))
+     && (xb.pool.find((m) => m.name === '手入 大使') || {}).manual === true,
+     '7) メンバー以外の方が読み戻せない: ' + JSON.stringify({ facil: xb.facilAlloc, room: xb.roomAlloc, orien: xb.orienAlloc, pool: xb.pool.filter((m) => m.extra) }));
+  delete env.props.BNI_SUPER_SUPPORTERS;
+  srv.saveAllocationSheet('2026/09/30', cand.display, d.visitors, d.pool, facil, orien, room, conn, {});   // もとに戻す
 });
 
 // ---- 7b) ビジターホスト・優先順位は、名簿の番号がずれても同じ方のまま（OCR・Spreadingの取り込みで番号がずれる） ----
