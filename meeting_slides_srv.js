@@ -1567,7 +1567,7 @@ function insertMemberPresen_(parts, items) {
   var auto = false, flip = false;
   for (var i = 0; i < items.length; i++) { if (items[i].auto) auto = true; if (items[i].kind === 'overview') flip = true; }
   var msg = 'メンバープレゼンのページを ' + sp.paths.length + '枚 差し込みました（'
-          + (auto ? '自動で次へ' : 'クリックで次へ') + (flip ? '・業種区分のページは1秒で次へ' : '') + '）。';
+          + (auto ? '自動で次へ' : 'クリックで次へ') + (flip ? '・業種区分のページは1秒で次へ（最初のページはクリックで次へ）' : '') + '）。';
   if (embeddedSource) msg = '定例会テンプレート内のひな形を使いました。' + msg;
   if (built.noPhoto && built.noPhoto.length) msg += '\n写真が見つからない方: ' + built.noPhoto.join('、');
   if (sp.missingLayout.length) msg += '\n※ 同じ名前のレイアウトが無いページがありました（見た目が変わる可能性があります）。';
