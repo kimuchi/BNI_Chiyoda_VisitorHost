@@ -74,6 +74,17 @@ const advOf = (x) => [...x.matchAll(/<p:transition\b[^>]*\sadvTm="(\d+)"/g)].map
   ck(J(advOf(c)) === J([1000]) && /<p:push dir="u"\/>/.test(c), '1) 切り替えだけの扉ページに1秒が入らない: ' + J(advOf(c)));
 }
 
+// ===== 1b) ウィークリープレゼンの最初の扉ページは自動で進めない（一覧の動きはすぐ始める）。2つ目からは1秒で次へ =====
+{
+  const f = F.mpOverviewSlide_(page('<p:transition spd="slow" advTm="5000"><p:fade/></p:transition>', TIMING), RELS, Object.assign({}, item, { first: true }), null).xml;
+  const main = f.slice(f.indexOf('nodeType="mainSeq"'));
+  ck(J(advOf(f)) === J([]) && /<p:fade\/>/.test(f) && !/<p:cond delay="indefinite"\/>/.test(main.slice(0, main.indexOf('</p:stCondLst>') + 20)),
+     '1b) 最初の扉ページが自動で進む・一覧の動きがクリック待ち: ' + J(advOf(f)));
+  // 並べるところ：1つ目の扉ページにだけ first を付ける
+  const src = fs.readFileSync(path.join(ROOT, 'member_presen_srv.js'), 'utf8');
+  ck(/mpOverviewSlide_\(ovXml, ovRels, i === 0 \? Object\.assign\(\{\}, it, \{ first: true \}\) : it, photo\)/.test(src), '1b) 1つ目の扉ページに first を付けていない');
+}
+
 // ===== 2) 前半に差し込んだとき：扉ページがあれば「保存済みのタイミングを使用」を入れる合図を返す =====
 {
   // テンプレートを開くところ・ページを作るところ・差し込むところは作り物に置き換える（ここでは合図とお知らせだけを見る）
@@ -85,7 +96,7 @@ const advOf = (x) => [...x.matchAll(/<p:transition\b[^>]*\sadvTm="(\d+)"/g)].map
   F.slideOrder_ = () => [];
   const ind = { kind: 'individual', name: '見本 一郎', auto: false };
   const r1 = F.insertMemberPresen_({}, [item, ind]);
-  ck(r1.auto === true && /クリックで次へ・業種区分のページは1秒で次へ/.test(r1.message),
+  ck(r1.auto === true && /クリックで次へ・業種区分のページは1秒で次へ（最初のページはクリックで次へ）/.test(r1.message),
      '2) 個人ページがクリックで次へでも、扉ページの1秒が効く合図（auto）を返さない: ' + J(r1));
   const r2 = F.insertMemberPresen_({}, [Object.assign({}, ind, { auto: true })]);
   ck(r2.auto === true && /自動で次へ）/.test(r2.message), '2) 個人ページの自動で次へ: ' + J(r2));

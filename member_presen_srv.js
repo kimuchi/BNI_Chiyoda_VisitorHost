@@ -360,9 +360,11 @@ function mpApplyPhoto_(xml, rels, def, photo) {
   return { xml: xml, rels: retargetRel_(rels, def.photoRid, '../media/' + photo.path.replace('ppt/media/', '')) };
 }
 
-// 業種区分の扉ページ（一覧の表つき）。1秒で次のページへ進む（MP_OVERVIEW_ADVANCE_MS_）
+// 業種区分の扉ページ（一覧の表つき）。1秒で次のページへ進む（MP_OVERVIEW_ADVANCE_MS_）。
+// ただし、ウィークリープレゼンの最初の扉ページ（item.first）は自動で進めない（クリックで最初の方のページへ）
 function mpOverviewSlide_(tplXml, tplRels, item, photo) {
-  var xml = mpAutoAdvance_(tplXml, MP_OVERVIEW_ADVANCE_MS_);
+  // 最初の扉ページも、一覧の出る動きはすぐ始める（1回のクリックで最初の方のページへ進むように）
+  var xml = item.first ? mpNoAutoAdvance_(mpStartAnimNow_(tplXml)) : mpAutoAdvance_(tplXml, MP_OVERVIEW_ADVANCE_MS_);
   xml = setParagraphsInShape_(xml, MP_OVERVIEW_.title, [item.block]);
   xml = setParagraphsInShape_(xml, MP_OVERVIEW_.nextName, [item.nextName || '']);
   for (var r = 0; r < MP_ROWS_PER_OVERVIEW_; r++) {
@@ -756,9 +758,9 @@ function mpNoAutoAdvance_(xml) {
   return xml.replace(/\sadvTm="\d+"/g, '').replace(/(<p:transition\b[^>]*?)\sadvClick="(?:0|false)"/g, '$1');
 }
 
-function mpAutoAdvance_(xml, ms) {
-  // 開始条件（クリック待ち → すぐ開始）。直すのはメインの順番の最初のまとまりだけ。
-  // 動画・音声の登録（p:video・p:audio）も delay="indefinite" を持つが、そちらに触ると再生の仕方が変わる。
+// 開始条件（クリック待ち → すぐ開始）。直すのはメインの順番の最初のまとまりだけ。
+// 動画・音声の登録（p:video・p:audio）も delay="indefinite" を持つが、そちらに触ると再生の仕方が変わる。
+function mpStartAnimNow_(xml) {
   var main = xml.indexOf('nodeType="mainSeq"');
   if (main >= 0) {
     var cs = xml.indexOf('<p:stCondLst>', main), ce = cs < 0 ? -1 : xml.indexOf('</p:stCondLst>', cs);
@@ -766,6 +768,11 @@ function mpAutoAdvance_(xml, ms) {
       xml = xml.substring(0, cs) + '<p:stCondLst><p:cond delay="0"/>' + xml.substring(ce);
     }
   }
+  return xml;
+}
+
+function mpAutoAdvance_(xml, ms) {
+  xml = mpStartAnimNow_(xml);
 
   // 自動で次へ進む時間
   if (/advTm="\d+"/.test(xml)) {
@@ -1197,7 +1204,7 @@ function buildMemberPresenSlides_(map, items) {
     if (!photo && it.photoName && noPhoto.indexOf(it.photoName) === -1) noPhoto.push(it.photoName);
 
     var built = (it.kind === 'overview')
-      ? mpOverviewSlide_(ovXml, ovRels, it, photo)
+      ? mpOverviewSlide_(ovXml, ovRels, i === 0 ? Object.assign({}, it, { first: true }) : it, photo)
       : mpIndividualSlide_(ivXml, ivRels, it, photo, size);
 
     putXml_(map, 'ppt/slides/slide' + n + '.xml', built.xml);
